@@ -173,6 +173,16 @@
       "paidVia": "cash",
       "addedBy": "Admin",
       "addedAt": "2026-01-09T07:40:53.008Z"
+    },
+    {
+      "id": 1768183617644,
+      "item": "zdag",
+      "quantity": 3,
+      "unit": "L",
+      "totalPrice": 298,
+      "paidVia": "cash",
+      "addedBy": "Admin",
+      "addedAt": "2026-01-12T02:06:57.644Z"
     }
   ],
   "requests": [

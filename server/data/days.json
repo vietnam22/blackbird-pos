@@ -1,16 +1,5 @@
 {
-  "currentDay": {
-    "id": 1767934159888,
-    "startedAt": "2026-01-09T04:49:19.888Z",
-    "startedBy": {
-      "userId": 1,
-      "userName": "Admin"
-    },
-    "startingCash": 4545,
-    "endedAt": null,
-    "endedBy": null,
-    "closingCash": null
-  },
+  "currentDay": null,
   "history": [
     {
       "id": 1766416866761,
@@ -428,6 +417,38 @@
       },
       "closingCash": 4280,
       "closingQR": 675
+    },
+    {
+      "id": 1767934159888,
+      "startedAt": "2026-01-09T04:49:19.888Z",
+      "startedBy": {
+        "userId": 1,
+        "userName": "Admin"
+      },
+      "startingCash": 4545,
+      "endedAt": "2026-01-12T02:05:12.963Z",
+      "endedBy": {
+        "userId": 1,
+        "userName": "Admin"
+      },
+      "closingCash": 4879,
+      "closingQR": 675
+    },
+    {
+      "id": 1768183575517,
+      "startedAt": "2026-01-12T02:06:15.517Z",
+      "startedBy": {
+        "userId": 1,
+        "userName": "Admin"
+      },
+      "startingCash": 5000,
+      "endedAt": "2026-01-12T02:07:29.896Z",
+      "endedBy": {
+        "userId": 1,
+        "userName": "Admin"
+      },
+      "closingCash": 5902,
+      "closingQR": 0
     }
   ]
 }

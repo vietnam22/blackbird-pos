@@ -71,7 +71,7 @@ export const sendDayStartEmail = async (dayData) => {
     console.log('Day start email sent!')
     return { success: true }
   } catch (error) {
-    console.error('Failed to send day start email:', error)
+    console.error('Failed to send day end email:', error)
     return { success: false, error }
   }
 }
@@ -92,6 +92,15 @@ export const sendDayEndEmail = async (summary) => {
     netProfit = 0,
   } = summary
 
+  // Debug logging to check arrays
+  console.log('=== EMAIL DEBUG ===')
+  console.log('soldItemsList length:', soldItemsList?.length || 0)
+  console.log('soldItemsList:', JSON.stringify(soldItemsList, null, 2))
+  console.log('inventoryItems length:', inventoryItems?.length || 0)
+  console.log('inventoryItems:', JSON.stringify(inventoryItems, null, 2))
+  console.log('staffWages length:', staffWages?.length || 0)
+  console.log('staffWages:', JSON.stringify(staffWages, null, 2))
+
   const formattedDate = new Date(date).toLocaleDateString('en-US', {
     weekday: 'long',
     year: 'numeric',
@@ -109,35 +118,65 @@ export const sendDayEndEmail = async (summary) => {
   const netLabel = isProfit ? 'Net Profit' : 'Net Loss'
   const subjectIcon = isProfit ? '[PROFIT]' : '[LOSS]'
 
-  // Build sales items HTML
-  const salesHtml = soldItemsList.length === 0
-    ? '<p style="color: #666;">No sales today</p>'
-    : soldItemsList.map(item => `
-        <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #333;">
-          <span>${item.name} <span style="color: #888;">x${item.quantity}</span></span>
-          <span style="color: #4ade80;">Rs. ${item.total.toLocaleString()}</span>
-        </div>
-      `).join('')
+  // ✅ FIX: Build sales items HTML with explicit filtering and validation
+  let salesHtml = ''
+  if (!soldItemsList || soldItemsList.length === 0) {
+    salesHtml = '<p style="color: #666;">No sales today</p>'
+  } else {
+    const salesParts = []
+    soldItemsList.forEach((item, index) => {
+      if (item && item.name) {  // Validate item exists and has a name
+        salesParts.push(`
+          <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #333;">
+            <span>${item.name} <span style="color: #888;">x${item.quantity || 0}</span></span>
+            <span style="color: #4ade80;">Rs. ${(item.total || 0).toLocaleString()}</span>
+          </div>
+        `)
+      }
+    })
+    salesHtml = salesParts.join('')
+    console.log('salesParts count:', salesParts.length)
+  }
 
-  // Build inventory items HTML
-  const inventoryHtml = inventoryItems.length === 0
-    ? '<p style="color: #666;">No inventory purchases</p>'
-    : inventoryItems.map(item => `
-        <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #333;">
-          <span>${item.item} <span style="color: #888;">x${item.quantity}${item.unit ? ' ' + item.unit : ''}</span></span>
-          <span style="color: #f87171;">Rs. ${(item.totalPrice || 0).toLocaleString()}</span>
-        </div>
-      `).join('')
+  // ✅ FIX: Build inventory items HTML with explicit filtering
+  let inventoryHtml = ''
+  if (!inventoryItems || inventoryItems.length === 0) {
+    inventoryHtml = '<p style="color: #666;">No inventory purchases</p>'
+  } else {
+    const invParts = []
+    inventoryItems.forEach((item, index) => {
+      if (item && item.item) {  // Validate item exists
+        invParts.push(`
+          <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #333;">
+            <span>${item.item} <span style="color: #888;">x${item.quantity || 0}${item.unit ? ' ' + item.unit : ''}</span></span>
+            <span style="color: #f87171;">Rs. ${(item.totalPrice || 0).toLocaleString()}</span>
+          </div>
+        `)
+      }
+    })
+    inventoryHtml = invParts.join('')
+    console.log('invParts count:', invParts.length)
+  }
 
-  // Build staff wages HTML
-  const staffHtml = staffWages.length === 0
-    ? '<p style="color: #666;">No staff hours</p>'
-    : staffWages.map(staff => `
-        <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #333;">
-          <span>${staff.name} <span style="color: #888;">${staff.hours.toFixed(1)}h x Rs.70</span></span>
-          <span style="color: #f87171;">Rs. ${Math.round(staff.hours * 70).toLocaleString()}</span>
-        </div>
-      `).join('')
+  // ✅ FIX: Build staff wages HTML with explicit filtering
+  let staffHtml = ''
+  if (!staffWages || staffWages.length === 0) {
+    staffHtml = '<p style="color: #666;">No staff hours</p>'
+  } else {
+    const staffParts = []
+    staffWages.forEach((staff, index) => {
+      if (staff && staff.name) {  // Validate staff exists
+        staffParts.push(`
+          <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #333;">
+            <span>${staff.name} <span style="color: #888;">${(staff.hours || 0).toFixed(1)}h x Rs.70</span></span>
+            <span style="color: #f87171;">Rs. ${Math.round((staff.hours || 0) * 70).toLocaleString()}</span>
+          </div>
+        `)
+      }
+    })
+    staffHtml = staffParts.join('')
+    console.log('staffParts count:', staffParts.length)
+  }
 
   const html = `
     <!DOCTYPE html>
@@ -175,7 +214,7 @@ export const sendDayEndEmail = async (summary) => {
         <!-- Money In Section -->
         <div style="background: #2a2a2a; border-radius: 8px; overflow: hidden; margin-bottom: 15px;">
           <div style="background: #1e3d1e; padding: 10px 15px;">
-            <strong>MONEY IN - Sales</strong>
+            <strong>💰 MONEY IN - Sales (${soldItemsList?.length || 0} items)</strong>
           </div>
           <div style="padding: 15px;">
             ${salesHtml}
@@ -189,17 +228,17 @@ export const sendDayEndEmail = async (summary) => {
         <!-- Money Out Section -->
         <div style="background: #2a2a2a; border-radius: 8px; overflow: hidden; margin-bottom: 15px;">
           <div style="background: #3d1e1e; padding: 10px 15px;">
-            <strong>MONEY OUT - Expenses</strong>
+            <strong>💸 MONEY OUT - Expenses</strong>
           </div>
           <div style="padding: 15px;">
-            <p style="color: #888; font-size: 12px; margin: 0 0 10px 0; text-transform: uppercase;">Inventory</p>
+            <p style="color: #888; font-size: 12px; margin: 0 0 10px 0; text-transform: uppercase;">Inventory (${inventoryItems?.length || 0} items)</p>
             ${inventoryHtml}
             <div style="display: flex; justify-content: space-between; padding: 5px 0; color: #888; font-size: 13px;">
               <span>Inventory Subtotal</span>
               <span>Rs. ${inventoryTotal.toLocaleString()}</span>
             </div>
 
-            <p style="color: #888; font-size: 12px; margin: 15px 0 10px 0; text-transform: uppercase;">Staff Wages</p>
+            <p style="color: #888; font-size: 12px; margin: 15px 0 10px 0; text-transform: uppercase;">Staff Wages (${staffWages?.length || 0} workers)</p>
             ${staffHtml}
             <div style="display: flex; justify-content: space-between; padding: 5px 0; color: #888; font-size: 13px;">
               <span>Wages Subtotal</span>
@@ -233,13 +272,16 @@ export const sendDayEndEmail = async (summary) => {
       console.log('No email recipients configured')
       return { success: false, error: 'No recipients' }
     }
+    
+    console.log('Sending email with HTML length:', html.length)
+    
     await transporter.sendMail({
       from: `"${EMAIL_CONFIG.shopName}" <${EMAIL_CONFIG.senderEmail}>`,
       to: recipients.join(', '),
       subject: `${subjectIcon} ${EMAIL_CONFIG.shopName} - Daily Summary: ${isProfit ? '+' : '-'}Rs.${Math.abs(netProfit).toLocaleString()} (${formattedDate})`,
       html,
     })
-    console.log('Day end email sent!')
+    console.log('Day end email sent successfully!')
     return { success: true }
   } catch (error) {
     console.error('Failed to send day end email:', error)

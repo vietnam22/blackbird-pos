@@ -3420,6 +3420,96 @@
       "partialPayment": null,
       "timestamp": "2026-01-09T07:40:29.444Z",
       "createdBy": "Admin"
+    },
+    {
+      "id": 1768183604292,
+      "table": "Table 3",
+      "items": [
+        {
+          "name": "Latte (Hot)",
+          "price": 190,
+          "category": "coffee",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T02:06:38.298Z"
+        },
+        {
+          "name": "Latte (Hot)",
+          "price": 190,
+          "category": "coffee",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T02:06:38.479Z"
+        },
+        {
+          "name": "Lungo",
+          "price": 130,
+          "category": "coffee",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T02:06:39.086Z"
+        },
+        {
+          "name": "Lungo",
+          "price": 130,
+          "category": "coffee",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T02:06:39.275Z"
+        }
+      ],
+      "total": 640,
+      "customerName": null,
+      "paymentMode": "cash",
+      "creditName": null,
+      "creditorId": null,
+      "creditPaid": true,
+      "cashAmount": null,
+      "qrAmount": null,
+      "partialPayment": null,
+      "timestamp": "2026-01-12T02:06:44.292Z",
+      "createdBy": "Admin"
+    },
+    {
+      "id": 1768183630707,
+      "table": "Table 2",
+      "items": [
+        {
+          "name": "Chowmin (Egg)",
+          "price": 140,
+          "category": "kitchen",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T02:07:04.928Z"
+        },
+        {
+          "name": "Chowmin (Egg)",
+          "price": 140,
+          "category": "kitchen",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T02:07:05.068Z"
+        },
+        {
+          "name": "Chowmin (Egg)",
+          "price": 140,
+          "category": "kitchen",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T02:07:05.207Z"
+        },
+        {
+          "name": "Chowmin (Egg)",
+          "price": 140,
+          "category": "kitchen",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T02:07:05.395Z"
+        }
+      ],
+      "total": 560,
+      "customerName": null,
+      "paymentMode": "cash",
+      "creditName": null,
+      "creditorId": null,
+      "creditPaid": true,
+      "cashAmount": null,
+      "qrAmount": null,
+      "partialPayment": null,
+      "timestamp": "2026-01-12T02:07:10.707Z",
+      "createdBy": "Admin"
     }
   ],
   "openTabs": {}
