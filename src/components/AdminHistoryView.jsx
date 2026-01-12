@@ -52,7 +52,28 @@ function AdminHistoryView({ completedBills }) {
   const fmtQty = (q, u) => u ? `${q} ${u}` : q
 
   const getDateBills = () => selectedDate ? completedBills.filter(b => new Date(b.timestamp).toISOString().split('T')[0] === selectedDate) : []
-  const getDateInv = () => selectedDate ? inventory.entries.filter(e => e.date === selectedDate) : []
+  const getDateInv = () => {
+  if (!selectedDate) return []
+  
+  return inventory.entries.filter(e => {
+    // Try to extract date from multiple possible properties
+    let entryDate = null
+    
+    if (e.date) {
+      // If date property exists, use it directly
+      entryDate = e.date
+    } else if (e.addedAt) {
+      // If only addedAt exists, extract date from ISO timestamp
+      entryDate = new Date(e.addedAt).toISOString().split('T')[0]
+    } else if (e.timestamp) {
+      // If only timestamp exists, extract date from it
+      entryDate = new Date(e.timestamp).toISOString().split('T')[0]
+    }
+    
+    return entryDate === selectedDate
+  })
+}
+
   const getDateTS = () => selectedDate ? timesheets.filter(e => new Date(e.clockIn).toISOString().split('T')[0] === selectedDate) : []
 
   const toggleItem = (n) => { setSelectedItems(p => p.includes(n) ? p.filter(i => i !== n) : [...p, n]); setSalesReport(null); setPurchaseReport(null) }
@@ -89,43 +110,59 @@ function AdminHistoryView({ completedBills }) {
   }
 
   const genPurchaseReport = () => {
-    if (!selectedItems.length || !dateFrom || !dateTo) return
-    const from = new Date(dateFrom), to = new Date(dateTo); to.setHours(23, 59, 59, 999)
+  if (!selectedItems.length || !dateFrom || !dateTo) return
+  const from = new Date(dateFrom), to = new Date(dateTo)
+  to.setHours(23, 59, 59, 999)
+  
+  // Filter inventory entries by date range with improved date extraction
+  const entries = inventory.entries.filter(e => {
+    let entryDate = null
     
-    // Filter inventory entries by date range
-    const entries = inventory.entries.filter(e => {
-      const d = e.timestamp ? new Date(e.timestamp) : new Date(e.date)
-      return d >= from && d <= to
-    })
+    if (e.timestamp) {
+      entryDate = new Date(e.timestamp)
+    } else if (e.addedAt) {
+      entryDate = new Date(e.addedAt)
+    } else if (e.date) {
+      entryDate = new Date(e.date)
+    }
     
-    const rpt = {}
-    // Initialize report for selected items (case-insensitive matching)
-    selectedItems.forEach(n => { rpt[n] = { qty: 0, cost: 0, unit: null, daily: {} } })
+    return entryDate && entryDate >= from && entryDate <= to
+  })
+  
+  const rpt = {}
+  selectedItems.forEach(n => { rpt[n] = { qty: 0, cost: 0, unit: null, daily: {} } })
+  
+  entries.forEach(e => {
+    // Extract date string for daily breakdown
+    let dt = null
+    if (e.date) {
+      dt = e.date
+    } else if (e.addedAt) {
+      dt = new Date(e.addedAt).toISOString().split('T')[0]
+    } else if (e.timestamp) {
+      dt = new Date(e.timestamp).toISOString().split('T')[0]
+    }
     
-    entries.forEach(e => {
-      const dt = e.date || new Date(e.timestamp).toISOString().split('T')[0]
-      // Find matching selected item (case-insensitive)
-      const matchedItem = selectedItems.find(s => s.toLowerCase() === e.item.toLowerCase())
-      if (matchedItem) {
-        rpt[matchedItem].qty += e.quantity || 0
-        rpt[matchedItem].cost += e.totalPrice || 0
-        if (e.unit && !rpt[matchedItem].unit) rpt[matchedItem].unit = e.unit
-        
-        if (!rpt[matchedItem].daily[dt]) rpt[matchedItem].daily[dt] = { qty: 0, cost: 0 }
-        rpt[matchedItem].daily[dt].qty += e.quantity || 0
-        rpt[matchedItem].daily[dt].cost += e.totalPrice || 0
-      }
-    })
-    
-    setPurchaseReport({ 
-      items: rpt, 
-      totQty: Object.values(rpt).reduce((s, r) => s + r.qty, 0), 
-      totCost: Object.values(rpt).reduce((s, r) => s + r.cost, 0), 
-      dateFrom, 
-      dateTo 
-    })
-  }
-
+    const matchedItem = selectedItems.find(s => s.toLowerCase() === e.item.toLowerCase())
+    if (matchedItem && dt) {
+      rpt[matchedItem].qty += e.quantity || 0
+      rpt[matchedItem].cost += e.totalPrice || 0
+      if (e.unit && !rpt[matchedItem].unit) rpt[matchedItem].unit = e.unit
+      
+      if (!rpt[matchedItem].daily[dt]) rpt[matchedItem].daily[dt] = { qty: 0, cost: 0 }
+      rpt[matchedItem].daily[dt].qty += e.quantity || 0
+      rpt[matchedItem].daily[dt].cost += e.totalPrice || 0
+    }
+  })
+  
+  setPurchaseReport({ 
+    items: rpt, 
+    totQty: Object.values(rpt).reduce((s, r) => s + r.qty, 0), 
+    totCost: Object.values(rpt).reduce((s, r) => s + r.cost, 0), 
+    dateFrom, 
+    dateTo 
+  })
+}
   const getSummary = () => {
     const bills = getDateBills(), inv = getDateInv(), ts = getDateTS()
     const sold = {}

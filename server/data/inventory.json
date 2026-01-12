@@ -183,6 +183,32 @@
       "paidVia": "cash",
       "addedBy": "Admin",
       "addedAt": "2026-01-12T02:06:57.644Z"
+    },
+    {
+      "id": 1768196999872,
+      "item": "Milk",
+      "quantity": 13,
+      "unit": "mL",
+      "totalPrice": 344,
+      "paidVia": "cash",
+      "addedBy": "Admin",
+      "addedAt": "2026-01-12T05:49:59.872Z",
+      "date": "2026-01-12",
+      "time": "11:34:59",
+      "timestamp": "2026-01-12T05:49:59.872Z"
+    },
+    {
+      "id": 1768197016733,
+      "item": "Onion",
+      "quantity": 12,
+      "unit": "kg",
+      "totalPrice": 650,
+      "paidVia": "cash",
+      "addedBy": "Admin",
+      "addedAt": "2026-01-12T05:50:16.733Z",
+      "date": "2026-01-12",
+      "time": "11:35:16",
+      "timestamp": "2026-01-12T05:50:16.733Z"
     }
   ],
   "requests": [

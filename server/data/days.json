@@ -449,6 +449,22 @@
       },
       "closingCash": 5902,
       "closingQR": 0
+    },
+    {
+      "id": 1768196983600,
+      "startedAt": "2026-01-12T05:49:43.600Z",
+      "startedBy": {
+        "userId": 1,
+        "userName": "Admin"
+      },
+      "startingCash": 1200,
+      "endedAt": "2026-01-12T05:55:30.146Z",
+      "endedBy": {
+        "userId": 1,
+        "userName": "Admin"
+      },
+      "closingCash": 4018,
+      "closingQR": 0
     }
   ]
 }

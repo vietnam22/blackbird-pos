@@ -3510,6 +3510,148 @@
       "partialPayment": null,
       "timestamp": "2026-01-12T02:07:10.707Z",
       "createdBy": "Admin"
+    },
+    {
+      "id": 1768197026805,
+      "table": "Table 3",
+      "items": [
+        {
+          "name": "Americano (D)",
+          "price": 120,
+          "category": "coffee",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T05:50:21.225Z"
+        },
+        {
+          "name": "Americano (D)",
+          "price": 120,
+          "category": "coffee",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T05:50:21.319Z"
+        },
+        {
+          "name": "Americano (D)",
+          "price": 120,
+          "category": "coffee",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T05:50:21.568Z"
+        }
+      ],
+      "total": 360,
+      "customerName": null,
+      "paymentMode": "cash",
+      "creditName": null,
+      "creditorId": null,
+      "creditPaid": true,
+      "cashAmount": null,
+      "qrAmount": null,
+      "partialPayment": null,
+      "timestamp": "2026-01-12T05:50:26.805Z",
+      "createdBy": "Admin"
+    },
+    {
+      "id": 1768197036394,
+      "table": "Table 8",
+      "items": [
+        {
+          "name": "Mint Cloud Hukka",
+          "price": 400,
+          "category": "smoke",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T05:50:31.740Z"
+        },
+        {
+          "name": "Mint Cloud Hukka",
+          "price": 400,
+          "category": "smoke",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T05:50:31.826Z"
+        },
+        {
+          "name": "Mint Cloud Hukka",
+          "price": 400,
+          "category": "smoke",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T05:50:32.039Z"
+        },
+        {
+          "name": "Mint Cloud Hukka",
+          "price": 400,
+          "category": "smoke",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T05:50:32.104Z"
+        },
+        {
+          "name": "Mint Cloud Hukka",
+          "price": 400,
+          "category": "smoke",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T05:50:32.331Z"
+        }
+      ],
+      "total": 2000,
+      "customerName": null,
+      "paymentMode": "cash",
+      "creditName": null,
+      "creditorId": null,
+      "creditPaid": true,
+      "cashAmount": null,
+      "qrAmount": null,
+      "partialPayment": null,
+      "timestamp": "2026-01-12T05:50:36.394Z",
+      "createdBy": "Admin"
+    },
+    {
+      "id": 1768197308411,
+      "table": "Table 4",
+      "items": [
+        {
+          "name": "Americano (S)",
+          "price": 110,
+          "category": "coffee",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T05:55:03.368Z"
+        },
+        {
+          "name": "Americano (S)",
+          "price": 110,
+          "category": "coffee",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T05:55:03.461Z"
+        },
+        {
+          "name": "Americano (S)",
+          "price": 110,
+          "category": "coffee",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T05:55:03.681Z"
+        },
+        {
+          "name": "Americano (S)",
+          "price": 110,
+          "category": "coffee",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T05:55:03.778Z"
+        },
+        {
+          "name": "Americano (S)",
+          "price": 110,
+          "category": "coffee",
+          "addedBy": "Admin",
+          "addedAt": "2026-01-12T05:55:04.012Z"
+        }
+      ],
+      "total": 550,
+      "customerName": null,
+      "paymentMode": "cash",
+      "creditName": null,
+      "creditorId": null,
+      "creditPaid": true,
+      "cashAmount": null,
+      "qrAmount": null,
+      "partialPayment": null,
+      "timestamp": "2026-01-12T05:55:08.411Z",
+      "createdBy": "Admin"
     }
   ],
   "openTabs": {}

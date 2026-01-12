@@ -544,6 +544,8 @@ app.get('/api/inventory', (req, res) => {
 app.post('/api/inventory/entries', (req, res) => {
   const { item, quantity, unit, totalPrice, paidVia, entryUser } = req.body
   const data = readJSON(INVENTORY_FILE, { entries: [], requests: [] })
+  
+  const now = new Date()
   const entry = {
     id: Date.now(),
     item,
@@ -552,8 +554,12 @@ app.post('/api/inventory/entries', (req, res) => {
     totalPrice,
     paidVia,
     addedBy: entryUser,
-    addedAt: new Date().toISOString()
+    addedAt: now.toISOString(),
+    date: now.toISOString().split('T')[0], // ADD THIS LINE
+    time: now.toLocaleTimeString('en-NP', { hour12: false }), // ADD THIS LINE
+    timestamp: now.toISOString() // ADD THIS LINE
   }
+  
   data.entries.push(entry)
   writeJSON(INVENTORY_FILE, data)
   res.json({ success: true, entry })
@@ -606,6 +612,7 @@ app.patch('/api/inventory/requests/:id/fulfill', (req, res) => {
   
   // Also add to entries
   if (fulfilledRequest) {
+    const now = new Date()
     data.entries.push({
       id: Date.now(),
       item: fulfilledRequest.item,
@@ -614,7 +621,10 @@ app.patch('/api/inventory/requests/:id/fulfill', (req, res) => {
       totalPrice,
       paidVia,
       addedBy: fulfilledBy,
-      addedAt: new Date().toISOString(),
+      addedAt: now.toISOString(),
+      date: now.toISOString().split('T')[0], // ADD THIS LINE
+      time: now.toLocaleTimeString('en-NP', { hour12: false }), // ADD THIS LINE
+      timestamp: now.toISOString(), // ADD THIS LINE
       fromRequest: fulfilledRequest.id
     })
   }
