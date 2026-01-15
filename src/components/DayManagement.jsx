@@ -129,14 +129,14 @@ function DayManagement({ dayStatus, user, onStartDay, onEndDay, onClose, onVerif
           itemTotals[key].total += (item.price || 0) * (item.quantity || 1)
         })
       })
-      Object.values(itemTotals).forEach(item => soldItemsList.push(item))
+      soldItemsList.push(...Object.values(itemTotals).sort((a, b) => b.total - a.total))
 
       // === EMAIL DATA: Staff wages ===
       let staffWages = []
       let totalWages = 0
       try {
         const tsData = await api.getTimesheets()
-        const dayTimesheets = (tsData.entries || []).filter(t => {
+        const dayTimesheets = (tsData || []).filter(t => { 
           const tDate = new Date(t.clockIn).toISOString().split('T')[0]
           return tDate === dayDate
         })
