@@ -2,6 +2,11 @@ import { useState, useEffect, useRef } from 'react'
 
 function LoginView({ onLogin, dayStatus }) {
   const [pin, setPin] = useState('')
+  // Admins log in with a password in a hidden field instead of the keypad, so nobody
+  // watching can see it
+  const [adminMode, setAdminMode] = useState(false)
+  const [password, setPassword] = useState('')
+  const [loggingIn, setLoggingIn] = useState(false)
   const [error, setError] = useState('')
   const inputRef = useRef(null)
 
@@ -44,6 +49,24 @@ function LoginView({ onLogin, dayStatus }) {
     }
   }
 
+  const handleAdminSubmit = async () => {
+    if (!password || loggingIn) return
+    setLoggingIn(true)
+    const success = await onLogin(password)
+    setLoggingIn(false)
+    if (!success) {
+      setError('Wrong password')
+      setPassword('')
+    }
+  }
+
+  const switchMode = (toAdmin) => {
+    setAdminMode(toAdmin)
+    setError('')
+    setPin('')
+    setPassword('')
+  }
+
   const handleKeyDown = (e) => {
     if (e.key === 'Enter') {
       handleSubmit()
@@ -59,6 +82,26 @@ function LoginView({ onLogin, dayStatus }) {
           {isDayActive ? '🟢 Shop Open' : '🔴 Shop Closed'}
         </div>
 
+        {adminMode ? (
+          <div style={styles.adminBox}>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => { setPassword(e.target.value); setError('') }}
+              onKeyDown={(e) => { if (e.key === 'Enter') handleAdminSubmit() }}
+              placeholder="Admin password"
+              autoComplete="off"
+              autoFocus
+              style={styles.passwordInput}
+              aria-label="Admin password"
+            />
+            {error && <p style={styles.error}>{error}</p>}
+            <button onClick={handleAdminSubmit} disabled={!password || loggingIn} style={{ ...styles.loginButton, opacity: password && !loggingIn ? 1 : 0.5 }}>
+              {loggingIn ? 'Checking…' : 'Log in'}
+            </button>
+            <button onClick={() => switchMode(false)} style={styles.modeLink}>← Staff PIN</button>
+          </div>
+        ) : (<>
         {/* Hidden input for keyboard entry */}
         <input
           ref={inputRef}
@@ -103,12 +146,18 @@ function LoginView({ onLogin, dayStatus }) {
             </button>
           ))}
         </div>
+        <button onClick={() => switchMode(true)} style={styles.modeLink}>🔒 Admin login</button>
+        </>)}
       </div>
     </div>
   )
 }
 
 const styles = {
+  adminBox: { display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '10px' },
+  passwordInput: { width: '100%', padding: '14px', fontSize: '18px', borderRadius: '8px', border: '1px solid #555', background: '#333', color: '#fff', boxSizing: 'border-box' },
+  loginButton: { padding: '14px', fontSize: '16px', fontWeight: 'bold', borderRadius: '8px', border: 'none', background: '#2d5a2d', color: '#fff', cursor: 'pointer' },
+  modeLink: { background: 'none', border: 'none', color: '#888', cursor: 'pointer', fontSize: '13px', marginTop: '14px', width: '100%' },
   container: {
     minHeight: '100vh',
     display: 'flex',

@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { checkPhone } from '../../server/phone.js'
 import { api } from '../utils/api'
 
 const PAYMENT_MODES = [
@@ -6,18 +7,25 @@ const PAYMENT_MODES = [
   { id: 'qr', label: '📱 QR', color: '#2d4a6d' },
   { id: 'credit', label: '📝 Credit', color: '#6d4a2d' },
   { id: 'cash_qr', label: '💵+📱 Split', color: '#4a4a6d' },
+  // Part paid now (cash and/or QR), the rest on a creditor's account
+  { id: 'partial', label: '📝 Credit + 💵/📱', color: '#8b4a6d' },
 ]
 
-function SettleView({ table, items, customerName, onBack, onConfirm, user }) {
+// Pays a whole table, or a split ("sub") bill when isSplit. `total` comes from the
+// shared tab rules: items, plus any extra towards the table, minus anything already
+// paid by earlier split bills.
+function SettleView({ table, items, total, isSplit = false, extraTowardTable = 0, prepaidAmount = 0, customerName, onBack, onConfirm, user }) {
   const [selectedPayment, setSelectedPayment] = useState(null)
   const [cashAmount, setCashAmount] = useState('')
   const [qrAmount, setQrAmount] = useState('')
-  const [isPartialPayment, setIsPartialPayment] = useState(false)
-  const [partialAmount, setPartialAmount] = useState('')
-  const [partialMethod, setPartialMethod] = useState('cash')
+  const [creditPart, setCreditPart] = useState('')
   const [processing, setProcessing] = useState(false)
   const [showSuccess, setShowSuccess] = useState(false)
   const [completedBillInfo, setCompletedBillInfo] = useState(null)
+  // Ref flips synchronously so even rapid double-taps before a re-render are ignored
+  const savingRef = useRef(false)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState(null)
 
   const capitalizeFirstLetter = (str) => {
     if (!str) return str
@@ -32,16 +40,23 @@ function SettleView({ table, items, customerName, onBack, onConfirm, user }) {
   const [newCreditorName, setNewCreditorName] = useState('')
   const [newCreditorPhone, setNewCreditorPhone] = useState('')
   const [addingCreditor, setAddingCreditor] = useState(false)
+  const [addCreditorError, setAddCreditorError] = useState('')
 
-  const total = items.reduce((sum, item) => sum + item.price, 0)
   const isCounter = table === 'Counter'
 
   useEffect(() => { loadCreditors() }, [])
 
   const loadCreditors = async () => {
-    const data = await api.getCreditors()
+    const [data, settings] = await Promise.all([api.getCreditors(), api.getSettings()])
     setCreditors(data.creditors || [])
+    setCreditLimit(settings.creditLimit ?? null)
   }
+
+  // Credit limit: the most one person may owe. The server enforces it too.
+  const [creditLimit, setCreditLimit] = useState(null)
+  const creditRoom = selectedCreditor && creditLimit != null ? Math.max(0, creditLimit - (selectedCreditor.balance || 0)) : Infinity
+  const creditAsked = selectedPayment === 'credit' ? total : selectedPayment === 'partial' ? (parseInt(creditPart) || 0) : 0
+  const overLimit = !!selectedCreditor && creditAsked > creditRoom
 
   const filteredCreditors = creditors.filter(c => c.name.toLowerCase().includes(creditorSearch.toLowerCase()))
 
@@ -51,19 +66,16 @@ function SettleView({ table, items, customerName, onBack, onConfirm, user }) {
     return acc
   }, [])
 
+  const num = (v) => parseInt(v) || 0
+  const partialSum = num(cashAmount) + num(qrAmount) + num(creditPart)
+
   const validatePayment = () => {
-    if (isPartialPayment) {
-      const paid = parseInt(partialAmount) || 0
-      if (paid <= 0 || paid >= total) return false
-      if (!selectedCreditor) return false
-      return true
-    }
     if (!selectedPayment) return false
-    if (selectedPayment === 'credit') { if (!selectedCreditor) return false; return true }
-    if (selectedPayment === 'cash_qr') {
-      const cash = parseInt(cashAmount) || 0
-      const qr = parseInt(qrAmount) || 0
-      return cash + qr === total
+    if (overLimit) return false
+    if (selectedPayment === 'credit') return !!selectedCreditor
+    if (selectedPayment === 'cash_qr') return num(cashAmount) + num(qrAmount) === total
+    if (selectedPayment === 'partial') {
+      return !!selectedCreditor && num(creditPart) > 0 && num(cashAmount) + num(qrAmount) > 0 && partialSum === total
     }
     return true
   }
@@ -71,7 +83,10 @@ function SettleView({ table, items, customerName, onBack, onConfirm, user }) {
   const canConfirm = validatePayment()
 
   const getPaymentLabel = () => {
-    if (isPartialPayment) return `Partial (Rs. ${partialAmount} ${partialMethod})`
+    if (selectedPayment === 'partial') {
+      const paid = [num(cashAmount) && `Cash Rs. ${num(cashAmount)}`, num(qrAmount) && `QR Rs. ${num(qrAmount)}`].filter(Boolean).join(' + ')
+      return `${paid} + Credit Rs. ${num(creditPart)} (${selectedCreditor?.name})`
+    }
     if (selectedPayment === 'cash_qr') return `Cash Rs. ${cashAmount} + QR Rs. ${qrAmount}`
     const mode = PAYMENT_MODES.find(m => m.id === selectedPayment)
     return mode?.label || selectedPayment
@@ -81,9 +96,12 @@ function SettleView({ table, items, customerName, onBack, onConfirm, user }) {
     if (!canConfirm || processing) return
     setProcessing(true)
     let paymentDetails = { mode: selectedPayment, creditName: null, creditorId: null, cashAmount: null, qrAmount: null, partialPayment: null }
-    if (isPartialPayment) {
-      const paid = parseInt(partialAmount)
-      paymentDetails = { mode: 'partial', creditName: selectedCreditor?.name, creditorId: selectedCreditor?.id, partialPayment: { paidAmount: paid, paidMethod: partialMethod, creditAmount: total - paid } }
+    if (selectedPayment === 'partial') {
+      const cash = num(cashAmount), qr = num(qrAmount)
+      paymentDetails = {
+        mode: 'partial', creditName: selectedCreditor?.name, creditorId: selectedCreditor?.id,
+        partialPayment: { cashAmount: cash, qrAmount: qr, paidAmount: cash + qr, paidMethod: cash && qr ? 'cash_qr' : cash ? 'cash' : 'qr', creditAmount: num(creditPart) },
+      }
     } else if (selectedPayment === 'credit') {
       paymentDetails.creditName = selectedCreditor?.name
       paymentDetails.creditorId = selectedCreditor?.id
@@ -96,7 +114,19 @@ function SettleView({ table, items, customerName, onBack, onConfirm, user }) {
     setProcessing(false)
   }
 
-  const handleSuccessOk = async () => { if (completedBillInfo) await onConfirm(completedBillInfo.paymentDetails) }
+  const handleSuccessOk = async () => {
+    if (!completedBillInfo || savingRef.current) return
+    savingRef.current = true
+    setSaving(true)
+    setSaveError(null)
+    const result = await onConfirm(completedBillInfo.paymentDetails)
+    if (!result?.success) {
+      // Unlock so staff can retry (e.g. the server was unreachable)
+      savingRef.current = false
+      setSaving(false)
+      setSaveError(result?.error || 'Could not save the bill. Please try again.')
+    }
+  }
 
   const handleCashQrChange = (field, value) => {
     const numValue = value.replace(/[^0-9]/g, '')
@@ -104,33 +134,51 @@ function SettleView({ table, items, customerName, onBack, onConfirm, user }) {
     else { setQrAmount(numValue); const qr = parseInt(numValue) || 0; if (qr <= total) setCashAmount(String(total - qr)) }
   }
 
-  const handlePartialToggle = () => { setIsPartialPayment(!isPartialPayment); setSelectedPayment(null); setPartialAmount(''); setSelectedCreditor(null) }
+  // Credit + cash/QR: typing cash or QR fills credit with whatever is left
+  const handlePartialChange = (field, value) => {
+    const v = value.replace(/[^0-9]/g, '')
+    if (field === 'credit') { setCreditPart(v); return }
+    const cash = field === 'cash' ? num(v) : num(cashAmount)
+    const qr = field === 'qr' ? num(v) : num(qrAmount)
+    if (field === 'cash') setCashAmount(v); else setQrAmount(v)
+    if (cash + qr <= total) setCreditPart(String(total - cash - qr))
+  }
   const selectCreditor = (creditor) => { setSelectedCreditor(creditor); setShowCreditorList(false); setCreditorSearch('') }
 
+  const newPhoneCheck = newCreditorPhone ? checkPhone(newCreditorPhone) : null
   const handleAddCreditor = async () => {
     if (!newCreditorName.trim()) return
+    const checked = checkPhone(newCreditorPhone)
+    if (checked.error) { setAddCreditorError(checked.error); return }
     setAddingCreditor(true)
-    try {
-      const result = await api.addCreditor(newCreditorName.trim(), newCreditorPhone.trim() || null, null, user.name)
-      if (result?.success && result.creditor) {
-        const newCreditor = { ...result.creditor, totalPending: 0 }
-        setCreditors(prev => [...prev, newCreditor])
-        setSelectedCreditor(newCreditor)
-        setShowAddCreditor(false)
-        setNewCreditorName('')
-        setNewCreditorPhone('')
-      }
-    } catch (error) { console.error('Error adding creditor:', error) }
+    setAddCreditorError('')
+    const result = await api.addCreditor(newCreditorName.trim(), checked.phone, null, user.name)
     setAddingCreditor(false)
+    if (result?.success && result.creditor) {
+      setCreditors(prev => [...prev, result.creditor])
+      setSelectedCreditor(result.creditor)
+      setShowAddCreditor(false)
+      setNewCreditorName('')
+      setNewCreditorPhone('')
+    } else {
+      setAddCreditorError(result?.message || 'Could not add creditor')
+    }
   }
 
   const renderCreditorSelection = () => (
     <div style={styles.creditorSection}>
+      {selectedCreditor && creditLimit != null && (
+        <p style={{ fontSize: 13, margin: '0 0 8px', color: overLimit ? '#f87171' : '#888' }}>
+          {overLimit
+            ? `⛔ Over the Rs. ${creditLimit.toLocaleString()} credit limit. ${selectedCreditor.name} can take at most Rs. ${creditRoom.toLocaleString()} more on credit${creditRoom > 0 ? '; take the rest in cash or QR' : ''}.`
+            : `Can take up to Rs. ${creditRoom.toLocaleString()} more on credit (limit Rs. ${creditLimit.toLocaleString()}).`}
+        </p>
+      )}
       <div style={styles.creditorPicker}>
         {selectedCreditor ? (
           <div style={styles.selectedCreditor}>
             <span>👤 {selectedCreditor.name}</span>
-            {selectedCreditor.totalPending > 0 && <span style={styles.existingDebt}>(Owes: Rs. {selectedCreditor.totalPending.toLocaleString()})</span>}
+            {selectedCreditor.balance > 0 && <span style={styles.existingDebt}>(Owes: Rs. {selectedCreditor.balance.toLocaleString()})</span>}
             <button onClick={() => setSelectedCreditor(null)} style={styles.clearBtn}>✕</button>
           </div>
         ) : (
@@ -148,7 +196,7 @@ function SettleView({ table, items, customerName, onBack, onConfirm, user }) {
                   filteredCreditors.slice(0, 5).map(c => (
                     <div key={c.id} onClick={() => selectCreditor(c)} style={styles.creditorOption}>
                       <span>{c.name}</span>
-                      {c.totalPending > 0 && <span style={styles.pendingBadge}>Rs. {c.totalPending.toLocaleString()}</span>}
+                      {c.balance > 0 && <span style={styles.pendingBadge}>Rs. {c.balance.toLocaleString()}</span>}
                     </div>
                   ))
                 )}
@@ -164,7 +212,7 @@ function SettleView({ table, items, customerName, onBack, onConfirm, user }) {
     <div style={styles.container}>
       <header style={styles.header}>
         <button onClick={onBack} style={styles.backButton}>← Back</button>
-        <h1>Settle - {table}</h1>
+        <h1>{isSplit ? `Split Bill - ${table}` : `Settle - ${table}`}</h1>
       </header>
       <div style={styles.settleContainer}>
         <div style={styles.billSummary}>
@@ -176,43 +224,20 @@ function SettleView({ table, items, customerName, onBack, onConfirm, user }) {
               <span>Rs. {group.price * group.quantity}</span>
             </div>
           ))}
-          <div style={styles.summaryTotal}><span>Total</span><span>Rs. {total}</span></div>
+          {extraTowardTable > 0 && (
+            <div style={styles.summaryItem}><span>Extra towards the table</span><span>+ Rs. {extraTowardTable}</span></div>
+          )}
+          {prepaidAmount > 0 && (
+            <div style={styles.summaryItem}><span>Already paid by split bills</span><span style={{ color: '#4ade80' }}>− Rs. {prepaidAmount}</span></div>
+          )}
+          <div style={styles.summaryTotal}><span>{isSplit ? 'This bill' : 'Total'}</span><span>Rs. {total}</span></div>
         </div>
         <div style={styles.paymentSection}>
-          <div style={styles.partialToggle}>
-            <label style={styles.toggleLabel}>
-              <input type="checkbox" checked={isPartialPayment} onChange={handlePartialToggle} style={styles.checkbox} />
-              Partial Payment (remaining on credit)
-            </label>
-          </div>
-          {isPartialPayment ? (
-            <div style={styles.partialSection}>
-              <h3>Partial Payment</h3>
-              <div style={styles.inputGroup}>
-                <label>Amount Paying Now:</label>
-                <input type="text" value={partialAmount} onChange={(e) => setPartialAmount(e.target.value.replace(/[^0-9]/g, ''))} placeholder={`Max Rs. ${total - 1}`} style={styles.input} />
-              </div>
-              {partialAmount && parseInt(partialAmount) > 0 && parseInt(partialAmount) < total && (
-                <div style={styles.partialBreakdown}>
-                  <div style={styles.breakdownRow}><span>Paying now:</span><span style={styles.paidAmount}>Rs. {partialAmount}</span></div>
-                  <div style={styles.breakdownRow}><span>On credit:</span><span style={styles.creditAmountText}>Rs. {total - parseInt(partialAmount)}</span></div>
-                </div>
-              )}
-              <div style={styles.inputGroup}>
-                <label>Payment Method:</label>
-                <div style={styles.methodButtons}>
-                  <button onClick={() => setPartialMethod('cash')} style={{ ...styles.methodButton, background: partialMethod === 'cash' ? '#2d5a2d' : '#3d3d3d' }}>Cash</button>
-                  <button onClick={() => setPartialMethod('qr')} style={{ ...styles.methodButton, background: partialMethod === 'qr' ? '#2d4a6d' : '#3d3d3d' }}>QR</button>
-                </div>
-              </div>
-              <div style={styles.inputGroup}><label>Credit To:</label>{renderCreditorSelection()}</div>
-            </div>
-          ) : (
             <>
               <h3>Payment Mode</h3>
               <div style={styles.paymentGrid}>
                 {PAYMENT_MODES.map(mode => (
-                  <button key={mode.id} onClick={() => { setSelectedPayment(mode.id); setCashAmount(''); setQrAmount(''); if (mode.id !== 'credit') setSelectedCreditor(null) }}
+                  <button key={mode.id} onClick={() => { setSelectedPayment(mode.id); setCashAmount(''); setQrAmount(''); setCreditPart(''); if (mode.id !== 'credit' && mode.id !== 'partial') setSelectedCreditor(null) }}
                     style={{ ...styles.paymentButton, background: selectedPayment === mode.id ? mode.color : '#3d3d3d', borderColor: selectedPayment === mode.id ? '#fff' : '#555' }}>
                     {mode.label}
                   </button>
@@ -228,8 +253,21 @@ function SettleView({ table, items, customerName, onBack, onConfirm, user }) {
                 </div>
               )}
               {selectedPayment === 'credit' && <div style={styles.creditInput}><label>Credit To:</label>{renderCreditorSelection()}</div>}
+              {selectedPayment === 'partial' && (
+                <div style={styles.splitSection}>
+                  <div style={styles.splitInputs}>
+                    <div style={styles.splitInput}><label>Cash:</label><input type="text" inputMode="numeric" value={cashAmount} onChange={(e) => handlePartialChange('cash', e.target.value)} placeholder="0" style={styles.input} /></div>
+                    <div style={styles.splitInput}><label>QR:</label><input type="text" inputMode="numeric" value={qrAmount} onChange={(e) => handlePartialChange('qr', e.target.value)} placeholder="0" style={styles.input} /></div>
+                    <div style={styles.splitInput}><label>Credit:</label><input type="text" inputMode="numeric" value={creditPart} onChange={(e) => handlePartialChange('credit', e.target.value)} placeholder="0" style={styles.input} /></div>
+                  </div>
+                  {partialSum !== total && <p style={styles.splitWarning}>Cash + QR + Credit must equal Rs. {total} (currently Rs. {partialSum})</p>}
+                  {partialSum === total && num(creditPart) === 0 && <p style={styles.splitWarning}>Nothing on credit: use Cash, QR or Split instead</p>}
+                  {partialSum === total && num(creditPart) > 0 && num(cashAmount) + num(qrAmount) === 0 && <p style={styles.splitWarning}>Nothing paid now: use Credit instead</p>}
+                  <div style={styles.creditInput}><label>Credit To:</label>{renderCreditorSelection()}</div>
+                  <p style={{ color: '#888', fontSize: 12, marginTop: 8 }}>The whole bill goes into the creditor's history; only the credit part is added to what they owe.</p>
+                </div>
+              )}
             </>
-          )}
           <button onClick={handleConfirm} disabled={!canConfirm || processing} style={{ ...styles.confirmButton, opacity: canConfirm && !processing ? 1 : 0.5 }}>
             {processing ? 'Processing...' : `Confirm ${isCounter ? 'Sale' : 'Settlement'}`}
           </button>
@@ -241,11 +279,12 @@ function SettleView({ table, items, customerName, onBack, onConfirm, user }) {
             <h3>Add New Creditor</h3>
             <div style={styles.addCreditorForm}>
               <div style={styles.inputGroup}><label>Name *</label><input type="text" value={newCreditorName} onChange={(e) => setNewCreditorName(capitalizeFirstLetter(e.target.value))} placeholder="Customer name" style={styles.input} autoFocus /></div>
-              <div style={styles.inputGroup}><label>Phone (optional)</label><input type="text" value={newCreditorPhone} onChange={(e) => setNewCreditorPhone(e.target.value)} placeholder="Phone number" style={styles.input} /></div>
+              <div style={styles.inputGroup}><label>Phone *</label><input type="tel" inputMode="tel" value={newCreditorPhone} onChange={(e) => { setNewCreditorPhone(e.target.value); setAddCreditorError('') }} placeholder="98XXXXXXXX" style={styles.input} />{newPhoneCheck?.error && <p style={{ color: '#fbbf24', fontSize: 12, margin: '4px 0 0' }}>{newPhoneCheck.error}</p>}</div>
+              {addCreditorError && <p style={{ color: '#f87171', fontSize: 14 }}>{addCreditorError}</p>}
             </div>
             <div style={styles.modalButtons}>
-              <button onClick={() => { setShowAddCreditor(false); setNewCreditorName(''); setNewCreditorPhone('') }} style={styles.modalCancel} disabled={addingCreditor}>Cancel</button>
-              <button onClick={handleAddCreditor} style={styles.modalConfirm} disabled={!newCreditorName.trim() || addingCreditor}>{addingCreditor ? 'Adding...' : 'Add & Select'}</button>
+              <button onClick={() => { setShowAddCreditor(false); setNewCreditorName(''); setNewCreditorPhone(''); setAddCreditorError('') }} style={styles.modalCancel} disabled={addingCreditor}>Cancel</button>
+              <button onClick={handleAddCreditor} style={styles.modalConfirm} disabled={!newCreditorName.trim() || !newPhoneCheck || !!newPhoneCheck.error || addingCreditor}>{addingCreditor ? 'Adding...' : 'Add & Select'}</button>
             </div>
           </div>
         </div>
@@ -254,14 +293,15 @@ function SettleView({ table, items, customerName, onBack, onConfirm, user }) {
         <div style={styles.modalOverlay}>
           <div style={styles.modal}>
             <div style={styles.successIcon}>✓</div>
-            <h3 style={styles.successTitle}>Bill Completed Successfully!</h3>
+            <h3 style={styles.successTitle}>{isSplit ? 'Split Bill Paid!' : 'Bill Completed Successfully!'}</h3>
             <div style={styles.successDetails}>
               <p style={styles.successTable}>{completedBillInfo.table}</p>
               {completedBillInfo.customerName && <p style={styles.successCustomer}>👤 {completedBillInfo.customerName}</p>}
               <p style={styles.successTotal}>Rs. {completedBillInfo.total.toLocaleString()}</p>
               <p style={styles.successPayment}>{completedBillInfo.paymentLabel}</p>
             </div>
-            <button onClick={handleSuccessOk} style={styles.successButton}>OK</button>
+            {saveError && <p style={styles.saveError}>{saveError}</p>}
+            <button onClick={handleSuccessOk} disabled={saving} style={{ ...styles.successButton, opacity: saving ? 0.6 : 1, cursor: saving ? 'wait' : 'pointer' }}>{saving ? 'Saving…' : saveError ? 'Retry' : 'OK'}</button>
           </div>
         </div>
       )}
@@ -325,6 +365,7 @@ const styles = {
   successCustomer: { color: '#888', margin: '5px 0', fontSize: '14px' },
   successTotal: { fontSize: '24px', fontWeight: 'bold', color: '#4ade80', margin: '10px 0 5px 0' },
   successPayment: { color: '#888', margin: '0', fontSize: '14px' },
+  saveError: { color: '#f87171', fontSize: '14px', marginBottom: '10px', textAlign: 'center' },
   successButton: { width: '100%', padding: '15px', background: '#2d5a2d', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer', fontSize: '16px', fontWeight: 'bold' },
 }
 

@@ -3,8 +3,7 @@ import { api } from '../utils/api'
 
 function AdminUsersView({ user }) {
   const [users, setUsers] = useState([])
-  const [timesheets, setTimesheets] = useState([])
-  const [wagePayments, setWagePayments] = useState([])
+  const [balances, setBalances] = useState([])
   const [loading, setLoading] = useState(true)
   const [showAddUser, setShowAddUser] = useState(false)
   const [newUser, setNewUser] = useState({ name: '', pin: '', role: 'staff', hourlyRate: 100 })
@@ -25,22 +24,20 @@ function AdminUsersView({ user }) {
   useEffect(() => { loadData() }, [])
 
   const loadData = async () => {
-    const [u, t, w] = await Promise.all([api.getUsers(), api.getTimesheets(), api.getWages()])
-    setUsers(u); setTimesheets(t); setWagePayments(w.payments || []); setLoading(false)
+    const [u, b] = await Promise.all([api.getUsers(), api.getWageBalances()])
+    setUsers(u); setBalances(b.balances || []); setLoading(false)
   }
 
+  // Earned = hours saved at each End Day × the rate at that time (computed on the server)
   const calcWages = (uid) => {
-    const u = users.find(x => x.id === uid)
-    const rate = u?.hourlyRate || 100
-    const hrs = timesheets.filter(t => t.userId === uid && t.hoursWorked).reduce((s, t) => s + t.hoursWorked, 0)
-    const earned = Math.round(hrs * rate)
-    const paid = wagePayments.filter(p => p.userId === uid).reduce((s, p) => s + p.amount, 0)
-    return { totalHours: Math.round(hrs * 100) / 100, totalEarned: earned, totalPaid: paid, pending: earned - paid, rate }
+    const b = balances.find(x => x.userId === uid)
+    return b || { totalHours: 0, totalEarned: 0, totalPaid: 0, pending: 0 }
   }
 
   const handleAddUser = async () => {
     if (!newUser.name || newUser.pin.length !== 4) { alert('Enter name and 4-digit PIN'); return }
-    await api.addUser(newUser)
+    const res = await api.addUser(newUser)
+    if (res && res.success === false) { alert(res.message || 'Could not add user'); return }
     setNewUser({ name: '', pin: '', role: 'staff', hourlyRate: 100 }); setShowAddUser(false); loadData()
   }
 
@@ -62,33 +59,17 @@ function AdminUsersView({ user }) {
     } else setPaymentMessage('Failed')
   }
 
+  // Admins change their password here (staff change their PIN under My Hours)
   const handleChangePin = async () => {
     setChangePinError('')
     setChangePinSuccess('')
-    
-    if (currentPin.length !== 4) {
-      setChangePinError('Enter current 4-digit PIN')
-      return
-    }
-    if (newPin.length !== 4) {
-      setChangePinError('New PIN must be 4 digits')
-      return
-    }
-    if (newPin !== confirmPin) {
-      setChangePinError('New PINs do not match')
-      return
-    }
-    if (currentPin === newPin) {
-      setChangePinError('New PIN must be different')
-      return
-    }
-
+    if (!currentPin) { setChangePinError('Enter your current password'); return }
+    if (newPin !== confirmPin) { setChangePinError('New passwords do not match'); return }
     setChangingPin(true)
-    const result = await api.changePin(user.id, currentPin, newPin)
+    const result = await api.setPassword(user.id, currentPin, newPin)
     setChangingPin(false)
-
     if (result.success) {
-      setChangePinSuccess('PIN changed successfully!')
+      setChangePinSuccess('Password changed!')
       setTimeout(() => {
         setShowChangePinModal(false)
         setCurrentPin('')
@@ -97,7 +78,7 @@ function AdminUsersView({ user }) {
         setChangePinSuccess('')
       }, 1500)
     } else {
-      setChangePinError(result.message || 'Failed to change PIN')
+      setChangePinError(result.message || 'Failed to change password')
     }
   }
 
@@ -109,7 +90,7 @@ function AdminUsersView({ user }) {
     <div>
         {/* Admin's own PIN change button */}
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 15 }}>
-        <button onClick={() => setShowChangePinModal(true)} style={{ background: '#1e3a5f', color: 'white', border: 'none', padding: '10px 16px', borderRadius: 8, cursor: 'pointer', fontSize: 14 }}>🔑 Change My PIN</button>
+        <button onClick={() => setShowChangePinModal(true)} style={{ background: '#1e3a5f', color: 'white', border: 'none', padding: '10px 16px', borderRadius: 8, cursor: 'pointer', fontSize: 14 }}>🔑 Change My Password</button>
       </div>
       {totPending > 0 && (
         <div style={S.wageCard}>
@@ -155,10 +136,10 @@ function AdminUsersView({ user }) {
                     <div style={S.userInfo}>
                       <span style={S.userName}>{u.name}</span>
                       <span style={S.userRole}>{u.role}</span>
-                      <span style={S.userRate}>Rs.{u.hourlyRate || 100}/hr</span>
+                      <span style={S.userRate}>Rs.{u.hourlyRate ?? 0}/hr</span>
                     </div>
                     <div>
-                      <button onClick={() => setEditingUser({ ...u, hourlyRate: u.hourlyRate || 100 })} style={S.editBtn}>Edit</button>
+                      <button onClick={() => setEditingUser({ ...u, hourlyRate: u.hourlyRate ?? 0 })} style={S.editBtn}>Edit</button>
                       <button onClick={() => handleDeleteUser(u.id)} style={S.delBtn}>Delete</button>
                     </div>
                   </div>
@@ -240,39 +221,36 @@ function AdminUsersView({ user }) {
       {showChangePinModal && (
         <div style={S.overlay}>
           <div style={S.modal}>
-            <h3>🔑 Change My PIN</h3>
+            <h3>🔑 Change My Password</h3>
             <div style={S.inpGrp}>
-              <label>Current PIN</label>
+              <label>Current password</label>
               <input
                 type="password"
                 value={currentPin}
-                onChange={e => setCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                onChange={e => setCurrentPin(e.target.value)}
                 style={S.input}
-                placeholder="••••"
-                maxLength={4}
+                autoComplete="off"
                 autoFocus
               />
             </div>
             <div style={S.inpGrp}>
-              <label>New PIN</label>
+              <label>New password (letters and numbers, 6+)</label>
               <input
                 type="password"
                 value={newPin}
-                onChange={e => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                onChange={e => setNewPin(e.target.value)}
                 style={S.input}
-                placeholder="••••"
-                maxLength={4}
+                autoComplete="off"
               />
             </div>
             <div style={S.inpGrp}>
-              <label>Confirm New PIN</label>
+              <label>Confirm new password</label>
               <input
                 type="password"
                 value={confirmPin}
-                onChange={e => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                onChange={e => setConfirmPin(e.target.value)}
                 style={S.input}
-                placeholder="••••"
-                maxLength={4}
+                autoComplete="off"
               />
             </div>
             {changePinError && <p style={{ color: '#ff6b6b', marginTop: 10 }}>{changePinError}</p>}
@@ -280,7 +258,7 @@ function AdminUsersView({ user }) {
             <div style={S.btnRow}>
               <button onClick={() => { setShowChangePinModal(false); setCurrentPin(''); setNewPin(''); setConfirmPin(''); setChangePinError(''); setChangePinSuccess('') }} style={S.cancelBtn}>Cancel</button>
               <button onClick={handleChangePin} disabled={changingPin} style={S.saveBtn}>
-                {changingPin ? 'Changing...' : 'Change PIN'}
+                {changingPin ? 'Changing...' : 'Change Password'}
               </button>
             </div>
           </div>

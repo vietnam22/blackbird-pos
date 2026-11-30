@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { api } from '../utils/api'
+import { tabDue } from '../../server/tabs.js'
 
 // Table layout configuration
 export const TABLES = [
@@ -22,74 +23,47 @@ function FloorView({
   onStaffClick, 
   onAdminClick,
   onInventoryClick,
+  onExchangeClick,
   onCreditorsClick,
   onDayClick,
   onLogout,
   user,
   dayStatus 
 }) {
-  const [activeWorkers, setActiveWorkers] = useState([])
-  const [pendingInventoryCount, setPendingInventoryCount] = useState(0)
+  const [daySales, setDaySales] = useState(null)
   const [creditActivityCount, setCreditActivityCount] = useState(0)
-
-  // Get last seen timestamp from localStorage
-  const getLastSeenCreditors = () => {
-    const stored = localStorage.getItem(`blackbird_creditors_seen_${user.id}`)
-    return stored ? new Date(stored) : new Date(0)
-  }
-
-  const markCreditorsAsSeen = () => {
-    localStorage.setItem(`blackbird_creditors_seen_${user.id}`, new Date().toISOString())
-    setCreditActivityCount(0)
-  }
 
   const handleCreditorsClick = () => {
     onCreditorsClick()
   }
 
+  // Same server summary the Sales and End Day screens use
+  const loadDaySales = async () => {
+    const res = await api.getSummary({ dayId: 'current' })
+    setDaySales(res.summary || null)
+  }
+
   useEffect(() => {
-    loadActiveWorkers()
     loadNotifications()
+    loadDaySales()
     const interval = setInterval(() => {
-      loadActiveWorkers()
       loadNotifications()
+      loadDaySales()
     }, 30000)
     return () => clearInterval(interval)
   }, [])
 
   useEffect(() => {
     loadNotifications()
-  }, [completedBills])
+    loadDaySales()
+  }, [completedBills, dayStatus?.currentDay?.id])
 
-  const loadActiveWorkers = async () => {
-    const active = await api.getActiveTimesheets()
-    setActiveWorkers(active)
-  }
 
   const loadNotifications = async () => {
+    // Creditor activity by anyone else since this admin last opened the Activity Log
     if (user.role === 'admin') {
-      const invData = await api.getInventory()
-      const pending = (invData.requests || []).filter(r => r.status === 'pending')
-      setPendingInventoryCount(pending.length)
-    }
-
-    if (user.role === 'admin') {
-      const lastSeen = getLastSeenCreditors()
-      const isBillCleared = (b) => b.creditPaid === true || b.creditCleared === true
-      const logsData = await api.getCreditLogs()
-      const logs = logsData.logs || []
-      
-      const newLogsSinceLastSeen = logs.filter(log => {
-        const logTime = new Date(log.timestamp)
-        return logTime > lastSeen && log.type !== 'clear_requested'
-      }).length
-      
-      const billsData = await api.getData()
-      const pendingClearRequests = (billsData.completedBills || []).filter(b => 
-        b.clearRequested && !isBillCleared(b)
-      ).length
-      
-      setCreditActivityCount(pendingClearRequests + newLogsSinceLastSeen)
+      const { count } = await api.getUnseenCreditActivity(user.id)
+      setCreditActivityCount(count || 0)
     } else {
       setCreditActivityCount(0)
     }
@@ -97,10 +71,11 @@ function FloorView({
 
   const getTableStyle = (tableName, positionStyle) => {
     let bgColor = '#2a2a2a'
-    if (tableName === 'Counter') {
-      bgColor = '#3d3d3d'
-    } else if (openTabs[tableName]) {
+    // Any table with an open order (Counter included) shows as occupied
+    if (openTabs[tableName]?.items?.length) {
       bgColor = '#2d4a3e'
+    } else if (tableName === 'Counter') {
+      bgColor = '#3d3d3d'
     }
     return { ...styles.table, ...positionStyle, background: bgColor }
   }
@@ -118,10 +93,8 @@ function FloorView({
     return tableName
   }
 
-  const todayStart = new Date()
-  todayStart.setHours(0, 0, 0, 0)
-  const todayBills = completedBills.filter(b => new Date(b.timestamp) >= todayStart)
-  const todayTotal = todayBills.reduce((sum, b) => sum + b.total, 0)
+  // What the open tables still owe; "(Rs. X)" on the home screen = today's sales if they all paid now
+  const openTabsDue = Object.values(openTabs || {}).reduce((sum, tab) => sum + Math.max(0, tabDue(tab)), 0)
   const isDayActive = dayStatus?.currentDay !== null
 
   return (
@@ -139,28 +112,22 @@ function FloorView({
         </div>
       </header>
 
-      {activeWorkers.length > 0 && (
-        <div style={styles.workersBar}>
-          <span style={styles.workersLabel}>On Shift:</span>
-          {activeWorkers.map(w => (
-            <span key={w.userId} style={styles.workerBadge}>{w.userName}</span>
-          ))}
-        </div>
-      )}
-
-      {todayBills.length > 0 && (
+      {isDayActive && (daySales?.billCount > 0 || openTabsDue > 0) && (
         <div style={styles.statsBar}>
-          Today: {todayBills.length} bills • Rs. {todayTotal.toLocaleString()}
+          Today: {daySales?.billCount || 0} bills • Rs. {(daySales?.totalSales || 0).toLocaleString()}
+          {openTabsDue > 0 && (
+            <span style={styles.statsProjected} title="If every open table paid now">
+              {' '}(Rs. {((daySales?.totalSales || 0) + openTabsDue).toLocaleString()})
+            </span>
+          )}
         </div>
       )}
 
       <div style={styles.navBar}>
-        <button onClick={onSalesClick} style={styles.navButton}>📊 Sales</button>
+        {user.role === 'admin' && <button onClick={onSalesClick} style={styles.navButton}>📊 Sales</button>}
+        <button onClick={onExchangeClick} style={styles.navButton}>💱 Exchange</button>
         <button onClick={onInventoryClick} style={styles.navButtonWithBadge}>
           📦 Inventory
-          {user.role === 'admin' && pendingInventoryCount > 0 && (
-            <span style={styles.notificationBubble}>{pendingInventoryCount}</span>
-          )}
         </button>
         <button onClick={handleCreditorsClick} style={styles.navButtonWithBadge}>
           💳 Creditors
@@ -168,7 +135,7 @@ function FloorView({
             <span style={styles.notificationBubbleCredit}>{creditActivityCount}</span>
           )}
         </button>
-        <button onClick={onStaffClick} style={styles.navButton}>⏱️ Clock</button>
+        <button onClick={onStaffClick} style={styles.navButton}>👤 My Hours</button>
         {user.role === 'admin' && (
           <button onClick={onAdminClick} style={styles.navButton}>⚙️ Admin</button>
         )}
@@ -213,9 +180,7 @@ const styles = {
   userName: { color: '#888', fontSize: '14px' },
   logoutButton: { background: 'transparent', border: '1px solid #444', color: '#888', padding: '5px 10px', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' },
   dayButton: (isActive) => ({ background: isActive ? '#1e3d1e' : '#3d1e1e', color: '#fff', border: 'none', padding: '8px 15px', borderRadius: '8px', cursor: 'pointer', fontSize: '14px' }),
-  workersBar: { display: 'flex', alignItems: 'center', gap: '10px', background: '#2a2a2a', padding: '10px 15px', borderRadius: '8px', marginBottom: '10px', flexWrap: 'wrap' },
-  workersLabel: { color: '#888', fontSize: '13px' },
-  workerBadge: { background: '#2d5a2d', padding: '4px 10px', borderRadius: '12px', fontSize: '12px' },
+  statsProjected: { color: '#666' },
   statsBar: { textAlign: 'center', color: '#888', fontSize: '14px', marginBottom: '15px' },
   navBar: { display: 'flex', justifyContent: 'center', gap: '10px', marginBottom: '20px', flexWrap: 'wrap' },
   navButton: { background: '#333', color: '#fff', border: 'none', padding: '10px 18px', borderRadius: '8px', cursor: 'pointer', fontSize: '14px' },

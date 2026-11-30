@@ -1,0 +1,222 @@
+// The one place sales, cash/QR and profit figures are calculated.
+// The End Day screen, the Sales screen, the home screen, admin history and the
+// day-end email all read from here, so they can never disagree.
+
+import { remainingOn } from './credit.js'
+
+const MODES = ['cash', 'qr', 'cash_qr', 'credit', 'partial']
+
+const toMs = (ts) => {
+  const t = ts ? new Date(ts).getTime() : NaN
+  return Number.isNaN(t) ? null : t
+}
+
+// A record belongs to a day if it carries that day's id. Bills, inventory entries and
+// credit payments are tagged with dayId when they are saved, which makes this
+// independent of the laptop's clock or the time zone. Older records with no dayId fall
+// back to "timestamp between the day's start and end".
+export const belongsToDay = (record, day, ts) => {
+  if (record.dayId != null) return record.dayId === day.id
+  const t = toMs(ts)
+  if (t == null) return false
+  const end = day.endedAt ? toMs(day.endedAt) : Infinity
+  return t >= toMs(day.startedAt) && t <= end
+}
+
+const inRange = (ts, from, to) => {
+  const t = toMs(ts)
+  return t != null && (from == null || t >= from) && (to == null || t < to)
+}
+
+export const wageAmount = (hours, rate) => Math.round((Number(hours) || 0) * (Number(rate) || 0))
+
+export const outstandingCredits = (allBills) => {
+  const open = allBills.filter(b => remainingOn(b) > 0)
+  return { count: open.length, total: open.reduce((s, b) => s + remainingOn(b), 0) }
+}
+
+// Core calculation over an already-selected set of records.
+// Items sold grouped by menu category, in menu order: [{ id, name, quantity, total, items }].
+// Items with no (or an unknown) category go under "Other". Removed categories map to
+// where their items went: Herbal Tea → Tea, Breakfast → Kitchen.
+const CATEGORY_ALIASES = { herbal: 'tea', breakfast: 'kitchen' }
+export const soldByCategory = (soldItems, categories = []) => {
+  const groups = new Map()
+  for (const it of soldItems) {
+    const raw = CATEGORY_ALIASES[it.category] || it.category
+    const cat = categories.find(c => c.id === raw)
+    const key = cat ? cat.id : 'other'
+    const g = groups.get(key) || { id: key, name: cat ? cat.name : 'Other', icon: cat?.icon || '', quantity: 0, total: 0, items: [] }
+    g.quantity += it.quantity
+    g.total += it.total
+    g.items.push(it)
+    groups.set(key, g)
+  }
+  const order = [...categories.map(c => c.id), 'other']
+  return [...groups.values()].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
+}
+
+const calculate = ({ bills, creditPayments, inventoryEntries }) => {
+  const byMode = Object.fromEntries(MODES.map(m => [m, { count: 0, total: 0 }]))
+  let cashFromSales = 0, qrFromSales = 0, creditGiven = 0
+
+  for (const b of bills) {
+    const total = b.total || 0
+    if (byMode[b.paymentMode]) { byMode[b.paymentMode].count++; byMode[b.paymentMode].total += total }
+    if (b.paymentMode === 'cash') cashFromSales += total
+    else if (b.paymentMode === 'qr') qrFromSales += total
+    else if (b.paymentMode === 'cash_qr') { cashFromSales += b.cashAmount || 0; qrFromSales += b.qrAmount || 0 }
+    else if (b.paymentMode === 'credit') creditGiven += total
+    else if (b.paymentMode === 'partial' && b.partialPayment) {
+      const pp = b.partialPayment
+      // cashAmount/qrAmount since "Credit + Cash/QR"; older bills had one paidMethod
+      cashFromSales += pp.cashAmount ?? (pp.paidMethod === 'cash' ? pp.paidAmount || 0 : 0)
+      qrFromSales += pp.qrAmount ?? (pp.paidMethod === 'cash' ? 0 : pp.paidAmount || 0)
+      creditGiven += b.partialPayment.creditAmount || 0
+    }
+  }
+
+  let cashFromCredit = 0, qrFromCredit = 0
+  for (const p of creditPayments) {
+    if (p.method === 'cash') cashFromCredit += p.amount || 0
+    else qrFromCredit += p.amount || 0
+  }
+
+  let inventoryCash = 0, inventoryQR = 0
+  for (const e of inventoryEntries) {
+    if (e.paidVia === 'qr') inventoryQR += e.totalPrice || 0
+    else inventoryCash += e.totalPrice || 0
+  }
+
+  // Each item on a bill is stored as its own entry; qty is honoured if present
+  const itemTotals = {}
+  for (const b of bills) {
+    for (const item of b.items || []) {
+      const qty = item.qty || item.quantity || 1
+      const t = (itemTotals[item.name] ||= { name: item.name, category: item.category || null, quantity: 0, total: 0 })
+      t.quantity += qty
+      t.total += (item.price || 0) * qty
+    }
+  }
+
+  const totalSales = bills.reduce((s, b) => s + (b.total || 0), 0)
+  return {
+    billCount: bills.length,
+    totalSales,
+    byMode,
+    cashFromSales, qrFromSales, creditGiven,
+    cashFromCredit, qrFromCredit,
+    cashReceived: cashFromSales + cashFromCredit,
+    qrReceived: qrFromSales + qrFromCredit,
+    inventoryCash, inventoryQR, inventoryTotal: inventoryCash + inventoryQR,
+    inventoryItems: inventoryEntries.map(e => ({ id: e.id, item: e.item, quantity: e.quantity, unit: e.unit, totalPrice: e.totalPrice, paidVia: e.paidVia, addedBy: e.addedBy })),
+    soldItemsList: Object.values(itemTotals).sort((a, b) => b.total - a.total),
+  }
+}
+
+const allCreditPayments = (bills) =>
+  bills.flatMap(b => (b.creditPayments || []).map(p => ({ ...p, billId: b.id })))
+
+// An admin undid an inventory entry on a day that's already closed: take it out of
+// that day's saved summary (expenses, expected cash/QR and the count difference).
+export const withoutInventoryEntry = (summary, entry) => {
+  const amount = entry.totalPrice || 0
+  const isQr = entry.paidVia === 'qr'
+  const items = [...(summary.inventoryItems || [])]
+  let i = items.findIndex(x => x.id === entry.id)
+  if (i === -1) i = items.findIndex(x => x.id == null && x.item === entry.item && x.totalPrice === entry.totalPrice)
+  if (i !== -1) items.splice(i, 1)
+  const next = {
+    ...summary,
+    inventoryItems: items,
+    inventoryCash: (summary.inventoryCash || 0) - (isQr ? 0 : amount),
+    inventoryQR: (summary.inventoryQR || 0) - (isQr ? amount : 0),
+    inventoryTotal: (summary.inventoryTotal || 0) - amount,
+    totalOut: (summary.totalOut || 0) - amount,
+  }
+  // Cash spent on inventory came out of the drawer; QR spending isn't subtracted from expected QR
+  if (!isQr) next.expectedCash = (summary.expectedCash || 0) + amount
+  if (next.countedCash != null) next.cashDifference = next.countedCash - next.expectedCash
+  next.netProfit = (next.totalIn ?? next.totalSales ?? 0) - next.totalOut
+  return next
+}
+
+// An admin undid an exchange on a day that's already closed: put the cash back in the
+// expected drawer and take it off the expected QR.
+export const withoutExchange = (summary, exchange) => {
+  const amount = exchange.amount || 0
+  const next = {
+    ...summary,
+    exchangeTotal: (summary.exchangeTotal || 0) - amount,
+    exchangeCount: Math.max(0, (summary.exchangeCount || 0) - 1),
+    expectedCash: (summary.expectedCash || 0) + amount,
+    expectedQR: (summary.expectedQR || 0) - amount,
+  }
+  if (next.countedCash != null) next.cashDifference = next.countedCash - next.expectedCash
+  if (next.countedQR != null) next.qrDifference = next.countedQR - next.expectedQR
+  return next
+}
+
+// Wages, rent and profit on top of the sales figures. Used at day close and again
+// whenever an admin corrects the hours afterwards.
+export const applyWages = (summary, wages) => {
+  const staffWages = (wages || []).map(w => ({ ...w, amount: wageAmount(w.hours, w.hourlyRate) }))
+  const totalWages = staffWages.reduce((s, w) => s + w.amount, 0)
+  // rent = the day's fixed costs (rent + internet); electricity only on a month's last date
+  const totalOut = summary.inventoryTotal + totalWages + summary.rent + (summary.electricity?.amount || 0)
+  return { ...summary, staffWages, totalWages, totalIn: summary.totalSales, totalOut, netProfit: summary.totalSales - totalOut }
+}
+
+// Everything for one business day (one Start Day → End Day session).
+export const daySummary = (day, { bills, inventory, settings, exchanges = [] }) => {
+  const dayBills = bills.filter(b => belongsToDay(b, day, b.timestamp))
+  const creditPayments = allCreditPayments(bills).filter(p => belongsToDay(p, day, p.paidAt))
+  // Entries an admin undid (voidedAt) don't count
+  const inventoryEntries = (inventory.entries || []).filter(e => !e.voidedAt && belongsToDay(e, day, e.addedAt || e.timestamp))
+
+  const base = calculate({ bills: dayBills, creditPayments, inventoryEntries })
+  const startingCash = day.startingCash || 0
+  // QR→cash exchanges: a customer sent QR and took cash from the drawer. Not sales or
+  // expenses; they just move money from the drawer to the QR account.
+  const dayExchanges = exchanges.filter(x => !x.voidedAt && belongsToDay(x, day, x.at))
+  const exchangeTotal = dayExchanges.reduce((s, x) => s + (x.amount || 0), 0)
+  const summary = applyWages({
+    ...base,
+    soldByCategory: soldByCategory(base.soldItemsList, settings.categories),
+    dayId: day.id,
+    startedAt: day.startedAt,
+    endedAt: day.endedAt || null,
+    startingCash,
+    exchangeTotal,
+    exchangeCount: dayExchanges.length,
+    expectedCash: startingCash + base.cashReceived - base.inventoryCash - exchangeTotal,
+    // QR spending is tracked by the owner on the phone, so it is not taken off the
+    // expected QR (it still counts as an expense in profit)
+    expectedQR: base.qrReceived + exchangeTotal,
+    // Fixed costs for the day: rent + internet (0 if an earlier session that date carried them)
+    rent: settings.dailyRent || 0,
+    fixedCosts: settings.fixedCosts || null,
+    electricity: settings.electricity || null,
+  }, day.wages)
+  return { summary, bills: dayBills }
+}
+
+// Shop-local calendar periods ('week' = last 7 days including today, 'month' = 30, 'all').
+// Nepal has no daylight saving, so a fixed offset is exact.
+export const periodBounds = (period, offsetMinutes, now = Date.now()) => {
+  if (period === 'all') return { from: null, to: null }
+  const offsetMs = offsetMinutes * 60000
+  const local = new Date(now + offsetMs)
+  const todayStartUtc = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - offsetMs
+  const days = period === 'month' ? 30 : period === 'week' ? 7 : 1
+  return { from: todayStartUtc - (days - 1) * 86400000, to: todayStartUtc + 86400000 }
+}
+
+// Sales figures over a calendar period. Profit is left out: wages and rent are
+// per-day figures and live on each day's summary.
+export const rangeSummary = ({ from, to }, { bills }) => {
+  const rangeBills = bills.filter(b => inRange(b.timestamp, from, to))
+  const creditPayments = allCreditPayments(bills).filter(p => inRange(p.paidAt, from, to))
+  const { inventoryItems: _i, ...base } = calculate({ bills: rangeBills, creditPayments, inventoryEntries: [] })
+  return { ...base, from, to }
+}

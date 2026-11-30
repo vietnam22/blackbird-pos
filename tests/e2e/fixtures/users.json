@@ -1,0 +1,32 @@
+{
+  "users": [
+    {
+      "id": 1,
+      "name": "Admin",
+      "role": "admin",
+      "hourlyRate": 0,
+      "passwordHash": "scrypt:f37cd3788d45cb3dd2fffd37a905a34a:d4a3bd72feb1480c23a57e822106bd71bc85323bcc876dbce695d6f661b27532"
+    },
+    {
+      "id": 2,
+      "name": "Sandhya",
+      "pin": "2222",
+      "role": "staff",
+      "hourlyRate": 70
+    },
+    {
+      "id": 3,
+      "name": "Shilu",
+      "pin": "3333",
+      "role": "staff",
+      "hourlyRate": 70
+    },
+    {
+      "id": 4,
+      "name": "Newboss",
+      "pin": "4444",
+      "role": "admin",
+      "hourlyRate": 0
+    }
+  ]
+}

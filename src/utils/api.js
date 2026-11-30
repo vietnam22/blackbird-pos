@@ -1,4 +1,5 @@
-const API_URL = 'http://localhost:3001/api'
+// VITE_API_URL lets the browser tests point the app at their own test server
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
 
 export const api = {
   // ============ BILLS ============
@@ -40,13 +41,15 @@ export const api = {
 
   addBill: async (bill) => {
     try {
-      await fetch(`${API_URL}/bills`, {
+      const res = await fetch(`${API_URL}/bills`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(bill),
       })
+      return await res.json()
     } catch (error) {
       console.error('Failed to add bill:', error)
+      return { success: false, error: error.message }
     }
   },
 
@@ -145,41 +148,6 @@ export const api = {
     }
   },
 
-  requestClearCredit: async (billId, requestedBy) => {
-    try {
-      await fetch(`${API_URL}/bills/${billId}/request-clear`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requestedBy }),
-      })
-    } catch (error) {
-      console.error('Failed to request credit clear:', error)
-    }
-  },
-
-  approveClearCredit: async (billId, approvedBy) => {
-    try {
-      await fetch(`${API_URL}/bills/${billId}/approve-clear`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ approvedBy }),
-      })
-    } catch (error) {
-      console.error('Failed to approve credit clear:', error)
-    }
-  },
-
-  rejectClearCredit: async (billId) => {
-    try {
-      await fetch(`${API_URL}/bills/${billId}/reject-clear`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-      })
-    } catch (error) {
-      console.error('Failed to reject credit clear:', error)
-    }
-  },
-
   // ============ USERS ============
   getUsers: async () => {
     try {
@@ -224,17 +192,33 @@ export const api = {
     }
   },
 
-  login: async (pin) => {
+  // secret: a staff PIN or an admin password
+  login: async (secret) => {
     try {
       const res = await fetch(`${API_URL}/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin }),
+        body: JSON.stringify({ secret }),
       })
       return await res.json()
     } catch (error) {
       console.error('Failed to login:', error)
       return { success: false }
+    }
+  },
+
+  // Admins: set or change password. current = existing password, or PIN if none yet
+  setPassword: async (userId, current, next) => {
+    try {
+      const res = await fetch(`${API_URL}/users/${userId}/password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ current, next }),
+      })
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to set password:', error)
+      return { success: false, message: 'Could not reach the server' }
     }
   },
 
@@ -252,68 +236,122 @@ export const api = {
     }
   },
 
-  login: async (pin) => {
-    try {
-      const res = await fetch(`${API_URL}/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin }),
-      })
-      return await res.json()
-    } catch (error) {
-      console.error('Failed to login:', error)
-      return { success: false }
-    }
-  },
 
   
 
-  // ============ TIMESHEETS ============
-  getTimesheets: async () => {
+  // ============ SUMMARY (single source for all sales/cash/profit figures) ============
+  // getSummary({ dayId: 'current' | 'latest' | id }) or getSummary({ period: 'today' | 'week' | 'month' | 'all' })
+  getSummary: async (params) => {
     try {
-      const res = await fetch(`${API_URL}/timesheets`)
+      const qs = new URLSearchParams({ ...params, _t: Date.now() })
+      const res = await fetch(`${API_URL}/summary?${qs}`)
       return await res.json()
     } catch (error) {
-      console.error('Failed to fetch timesheets:', error)
-      return []
+      console.error('Failed to fetch summary:', error)
+      return { success: false, summary: null }
     }
   },
 
-  getActiveTimesheets: async () => {
+  // ============ MONTHLY SUMMARY & SETTINGS ============
+  getMonths: async () => {
     try {
-      const res = await fetch(`${API_URL}/timesheets/active?_t=${Date.now()}`)
+      const res = await fetch(`${API_URL}/months?_t=${Date.now()}`)
       return await res.json()
     } catch (error) {
-      console.error('Failed to fetch active timesheets:', error)
-      return []
+      console.error('Failed to fetch months:', error)
+      return { months: [] }
     }
   },
 
-  clockIn: async (userId, userName) => {
+  // { month, rows: [{ date, opened, totalIn, totalOut, ... }], totals: { totalIn, totalOut, net }, complete }
+  getMonth: async (ym) => {
     try {
-      const res = await fetch(`${API_URL}/timesheets/clockin`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, userName }),
-      })
+      const res = await fetch(`${API_URL}/months/${ym}?_t=${Date.now()}`)
       return await res.json()
     } catch (error) {
-      console.error('Failed to clock in:', error)
+      console.error('Failed to fetch month:', error)
       return { success: false }
     }
   },
 
-  clockOut: async (userId) => {
+  getSettings: async () => {
     try {
-      const res = await fetch(`${API_URL}/timesheets/clockout`, {
-        method: 'POST',
+      const res = await fetch(`${API_URL}/settings?_t=${Date.now()}`)
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to fetch settings:', error)
+      return { dailyRent: null, rentHistory: [] }
+    }
+  },
+
+  // Admin only; applies from today onwards
+  // Admin only; the most any one creditor may owe
+  setCreditLimit: async (amount, editorId) => {
+    try {
+      const res = await fetch(`${API_URL}/settings/credit-limit`, {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId }),
+        body: JSON.stringify({ amount, editorId }),
       })
       return await res.json()
     } catch (error) {
-      console.error('Failed to clock out:', error)
-      return { success: false }
+      console.error('Failed to set credit limit:', error)
+      return { success: false, message: 'Could not reach the server' }
+    }
+  },
+
+  // Admin only: kind 'rent' or 'internet' (daily fixed costs); applies from today onwards
+  setFixedCost: async (kind, amount, editorId) => {
+    try {
+      const res = await fetch(`${API_URL}/settings/${kind}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount, editorId }),
+      })
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to set fixed cost:', error)
+      return { success: false, message: 'Could not reach the server' }
+    }
+  },
+
+  // { months: { 'YYYY-MM': { units, rate, amount } }, due: { month, label } | null }
+  getElectricity: async () => {
+    try {
+      const res = await fetch(`${API_URL}/electricity?_t=${Date.now()}`)
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to fetch electricity:', error)
+      return { months: {}, due: null }
+    }
+  },
+
+  addElectricity: async (month, units, rate, enteredBy) => {
+    try {
+      const res = await fetch(`${API_URL}/electricity`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ month, units, rate, enteredBy }),
+      })
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to save electricity:', error)
+      return { success: false, message: 'Could not reach the server' }
+    }
+  },
+
+
+  // Track Sales & Inventory: { from, to, menuNames: [...], inventoryIds: [...] }
+  getTrackReport: async ({ from, to, menuNames, inventoryIds }) => {
+    try {
+      const qs = new URLSearchParams({ from, to, _t: Date.now() })
+      menuNames.forEach(n => qs.append('menu', n))
+      inventoryIds.forEach(id => qs.append('inventory', id))
+      const res = await fetch(`${API_URL}/track?${qs}`)
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to fetch track report:', error)
+      return { success: false, message: 'Could not reach the server' }
     }
   },
 
@@ -348,21 +386,35 @@ export const api = {
     }
   },
 
-  endDay: async (userId, userName, endingCash, endingQR, emailSummary) => {
-  console.log('[API] Ending day...', { userId, userName, endingCash, endingQR, hasEmailSummary: !!emailSummary })
-  try {
-    const res = await fetch(`${API_URL}/days/end`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId, userName, endingCash, endingQR, emailSummary }),
-    })
-    const data = await res.json()
-    console.log('[API] End day response:', data)
-    return data
-  } catch (error) {
-    console.error('[API] Failed to end day:', error)
-    return { success: false }
-  }
+  // The server computes the final summary, saves it on the day and emails it
+  // countedCash / countedQR: what the staff counted at close, entered blind
+  endDay: async (userId, userName, countedCash, countedQR) => {
+    try {
+      const res = await fetch(`${API_URL}/days/end`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, userName, countedCash, countedQR }),
+      })
+      return await res.json()
+    } catch (error) {
+      console.error('[API] Failed to end day:', error)
+      return { success: false }
+    }
+  },
+
+  // entries: [{ userId, hours }]. dayId 'current' for the open day, or a closed day's id (admin only)
+  saveDayWages: async (dayId, entries, editorId) => {
+    try {
+      const res = await fetch(`${API_URL}/days/${dayId}/wages`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entries, editorId }),
+      })
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to save hours:', error)
+      return { success: false, message: 'Could not reach the server' }
+    }
   },
 
   // ============ INVENTORY ============
@@ -376,57 +428,94 @@ export const api = {
     }
   },
 
-  addInventoryEntry: async (item, quantity, unit, totalPrice, paidVia, entryUser) => {
+  // Only items from the inventory catalog; the server fills in name and unit
+  addInventoryEntry: async (itemId, quantity, totalPrice, paidVia, entryUser) => {
     try {
       const res = await fetch(`${API_URL}/inventory/entries`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ item, quantity, unit, totalPrice, paidVia, entryUser }),
+        body: JSON.stringify({ itemId, quantity, totalPrice, paidVia, entryUser }),
       })
       return await res.json()
     } catch (error) {
-      console.error('Failed to add inventory:', error)
-      return { success: false }
+      console.error('Failed to add inventory entry:', error)
+      return { success: false, message: 'Could not reach the server' }
     }
   },
 
-  createInventoryRequest: async (item, quantity, unit, notes, requestedBy, recommendedPrice, recommendedMethod) => {
+  // ============ INVENTORY CATALOG (admin-managed list of what can be restocked) ============
+  getInventoryCatalog: async () => {
     try {
-      const res = await fetch(`${API_URL}/inventory/requests`, {
+      const res = await fetch(`${API_URL}/inventory/catalog?_t=${Date.now()}`)
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to fetch inventory catalog:', error)
+      return { categories: [], items: [] }
+    }
+  },
+
+  // kind: 'categories' | 'items'. Admin only.
+  addCatalogEntry: async (kind, body, editorId) => {
+    try {
+      const res = await fetch(`${API_URL}/inventory/catalog/${kind}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ item, quantity, unit, notes, requestedBy, recommendedPrice, recommendedMethod }),
+        body: JSON.stringify({ ...body, editorId }),
       })
       return await res.json()
     } catch (error) {
-      console.error('Failed to create inventory request:', error)
-      return { success: false }
+      console.error('Failed to add to catalog:', error)
+      return { success: false, message: 'Could not reach the server' }
     }
   },
 
-  fulfillInventoryRequest: async (id, fulfilledBy, totalPrice, paidVia) => {
+  removeCatalogEntry: async (kind, id, editorId) => {
     try {
-      const res = await fetch(`${API_URL}/inventory/requests/${id}/fulfill`, {
-        method: 'PATCH',
+      const res = await fetch(`${API_URL}/inventory/catalog/${kind}/${encodeURIComponent(id)}?editorId=${editorId}`, { method: 'DELETE' })
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to remove from catalog:', error)
+      return { success: false, message: 'Could not reach the server' }
+    }
+  },
+
+  // ============ MENU CATEGORIES (admin) ============
+  addMenuCategory: async (name, icon, editorId) => {
+    try {
+      const res = await fetch(`${API_URL}/menu/categories`, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fulfilledBy, totalPrice, paidVia }),
+        body: JSON.stringify({ name, icon, editorId }),
       })
       return await res.json()
     } catch (error) {
-      console.error('Failed to fulfill inventory request:', error)
-      return { success: false }
+      console.error('Failed to add menu category:', error)
+      return { success: false, message: 'Could not reach the server' }
     }
   },
 
-  cancelInventoryRequest: async (id, cancelledBy) => {
+  deleteMenuCategory: async (id, editorId) => {
     try {
-      await fetch(`${API_URL}/inventory/requests/${id}/cancel`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cancelledBy }),
-      })
+      const res = await fetch(`${API_URL}/menu/categories/${encodeURIComponent(id)}?editorId=${editorId}`, { method: 'DELETE' })
+      return await res.json()
     } catch (error) {
-      console.error('Failed to cancel inventory request:', error)
+      console.error('Failed to delete menu category:', error)
+      return { success: false, message: 'Could not reach the server' }
+    }
+  },
+
+  // Admin only: undo an inventory entry made by mistake
+  voidInventoryEntry: async (id, editorId) => {
+    try {
+      const res = await fetch(`${API_URL}/inventory/entries/${id}/void`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ editorId }),
+      })
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to undo inventory entry:', error)
+      return { success: false, message: 'Could not reach the server' }
     }
   },
 
@@ -438,6 +527,16 @@ export const api = {
     } catch (error) {
       console.error('Failed to fetch wages:', error)
       return { payments: [] }
+    }
+  },
+
+  getWageBalances: async () => {
+    try {
+      const res = await fetch(`${API_URL}/wages/balances?_t=${Date.now()}`)
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to fetch wage balances:', error)
+      return { success: false, balances: [] }
     }
   },
 
@@ -455,14 +554,65 @@ export const api = {
     }
   },
 
+  // ============ QR → CASH EXCHANGES ============
+  getExchanges: async () => {
+    try {
+      const res = await fetch(`${API_URL}/exchanges?_t=${Date.now()}`)
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to fetch exchanges:', error)
+      return { exchanges: [] }
+    }
+  },
+
+  addExchange: async (amount, note, recordedBy) => {
+    try {
+      const res = await fetch(`${API_URL}/exchanges`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount, note, recordedBy }),
+      })
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to record exchange:', error)
+      return { success: false, message: 'Could not reach the server' }
+    }
+  },
+
+  voidExchange: async (id, editorId) => {
+    try {
+      const res = await fetch(`${API_URL}/exchanges/${id}/void`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ editorId }),
+      })
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to undo exchange:', error)
+      return { success: false, message: 'Could not reach the server' }
+    }
+  },
+
   // ============ CREDITORS ============
+  // Each creditor comes with their current `balance`
   getCreditors: async () => {
     try {
-      const res = await fetch(`${API_URL}/creditors`)
+      const res = await fetch(`${API_URL}/creditors?_t=${Date.now()}`)
       return await res.json()
     } catch (error) {
       console.error('Failed to fetch creditors:', error)
       return { creditors: [] }
+    }
+  },
+
+  // { creditor, balance, openBills, settledBills, payments }
+  getCreditorAccount: async (id) => {
+    try {
+      const res = await fetch(`${API_URL}/creditors/${id}/account?_t=${Date.now()}`)
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to fetch creditor account:', error)
+      return { success: false, message: 'Could not reach the server' }
     }
   },
 
@@ -476,7 +626,7 @@ export const api = {
       return await res.json()
     } catch (error) {
       console.error('Failed to add creditor:', error)
-      return { success: false }
+      return { success: false, message: 'Could not reach the server' }
     }
   },
 
@@ -490,31 +640,33 @@ export const api = {
       return await res.json()
     } catch (error) {
       console.error('Failed to update creditor:', error)
-      return { success: false }
+      return { success: false, message: 'Could not reach the server' }
     }
   },
 
-  deleteCreditor: async (id) => {
+  // Admin only; the server refuses while the creditor still owes money
+  removeCreditor: async (id, editorId) => {
     try {
-      await fetch(`${API_URL}/creditors/${id}`, { method: 'DELETE' })
-      return { success: true }
+      const res = await fetch(`${API_URL}/creditors/${id}?editorId=${editorId}`, { method: 'DELETE' })
+      return await res.json()
     } catch (error) {
-      console.error('Failed to delete creditor:', error)
-      return { success: false }
+      console.error('Failed to remove creditor:', error)
+      return { success: false, message: 'Could not reach the server' }
     }
   },
 
-  addCreditPayment: async (billId, amount, method, recordedBy) => {
+  // One repayment ("Rs 600 cash"), applied to the oldest unpaid bills first
+  addCreditorPayment: async (creditorId, amount, method, recordedBy) => {
     try {
-      const res = await fetch(`${API_URL}/bills/${billId}/credit-payment`, {
+      const res = await fetch(`${API_URL}/creditors/${creditorId}/payments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ amount, method, recordedBy }),
       })
       return await res.json()
     } catch (error) {
-      console.error('Failed to add credit payment:', error)
-      return { success: false }
+      console.error('Failed to record payment:', error)
+      return { success: false, message: 'Could not reach the server' }
     }
   },
 
@@ -527,6 +679,29 @@ export const api = {
     } catch (error) {
       console.error('Failed to fetch credit logs:', error)
       return { logs: [] }
+    }
+  },
+
+  // Admin notifications: { count, since } of creditor activity by others since this user last looked
+  getUnseenCreditActivity: async (userId) => {
+    try {
+      const res = await fetch(`${API_URL}/credit-logs/unseen?userId=${userId}&_t=${Date.now()}`)
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to fetch unseen credit activity:', error)
+      return { count: 0, since: null }
+    }
+  },
+
+  markCreditActivitySeen: async (userId) => {
+    try {
+      await fetch(`${API_URL}/credit-logs/seen`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId }),
+      })
+    } catch (error) {
+      console.error('Failed to mark credit activity seen:', error)
     }
   },
 

@@ -1,0 +1,9 @@
+{
+  "startDate": "2026-12-01",
+  "dailyRent": 700,
+  "dailyInternet": 30,
+  "rentHistory": [],
+  "internetHistory": [],
+  "creditLimit": 3000,
+  "utcOffsetMinutes": 345
+}

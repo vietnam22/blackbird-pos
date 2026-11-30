@@ -5,7 +5,12 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  globalIgnores(['dist', 'tests/e2e/.data', 'test-results', 'playwright-report']),
+  // Server, tests and config run in Node, not the browser
+  {
+    files: ['server/**/*.js', 'tests/**/*.{js,mjs}', 'scripts/**/*.mjs', '*.config.js'],
+    languageOptions: { globals: globals.node },
+  },
   {
     files: ['**/*.{js,jsx}'],
     extends: [

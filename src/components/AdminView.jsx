@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import AdminUsersView from './AdminUsersView'
 import AdminHistoryView from './AdminHistoryView'
-import AdminMenuView from './AdminMenuView'
+import AdminSettingsView from './AdminSettingsView'
 
-function AdminView({ user, onBack, completedBills }) {
+function AdminView({ user, onBack }) {
   const [activeTab, setActiveTab] = useState('users')
 
   return (
@@ -13,32 +13,19 @@ function AdminView({ user, onBack, completedBills }) {
         <h1>⚙️ Admin</h1>
       </header>
 
-      {/* Tabs */}
+      {/* Tabs: everything that is set up once and changed now and then lives under Settings */}
       <div style={styles.tabs}>
-        <button
-          onClick={() => setActiveTab('users')}
-          style={{ ...styles.tab, background: activeTab === 'users' ? '#444' : 'transparent' }}
-        >
-          👥 Users
-        </button>
-        <button
-          onClick={() => setActiveTab('history')}
-          style={{ ...styles.tab, background: activeTab === 'history' ? '#444' : 'transparent' }}
-        >
-          📅 History
-        </button>
-        <button
-          onClick={() => setActiveTab('menu')}
-          style={{ ...styles.tab, background: activeTab === 'menu' ? '#444' : 'transparent' }}
-        >
-          🍽️ Update Menu
-        </button>
+        {[['users', '👥 Users'], ['history', '📅 History'], ['settings', '⚙️ Settings']].map(([id, label]) => (
+          <button key={id} onClick={() => setActiveTab(id)} style={{ ...styles.tab, background: activeTab === id ? '#444' : 'transparent' }}>
+            {label}
+          </button>
+        ))}
       </div>
 
       <div style={styles.content}>
         {activeTab === 'users' && <AdminUsersView user={user} />}
-        {activeTab === 'history' && <AdminHistoryView completedBills={completedBills} />}
-        {activeTab === 'menu' && <AdminMenuView />}
+        {activeTab === 'history' && <AdminHistoryView user={user} />}
+        {activeTab === 'settings' && <AdminSettingsView user={user} />}
       </div>
     </div>
   )

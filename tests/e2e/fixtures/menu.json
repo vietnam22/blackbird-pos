@@ -224,48 +224,48 @@
     {
       "name": "Hibiscus Tea",
       "price": 120,
-      "category": "herbal"
+      "category": "tea"
     },
     {
       "name": "Butterfly Pea Tea",
       "price": 0,
-      "category": "herbal",
+      "category": "tea",
       "priceOnRequest": true
     },
     {
       "name": "Spearmint Tea",
       "price": 0,
-      "category": "herbal",
+      "category": "tea",
       "priceOnRequest": true
     },
     {
       "name": "Peppermint Tea",
       "price": 0,
-      "category": "herbal",
+      "category": "tea",
       "priceOnRequest": true
     },
     {
       "name": "Tulsi Tea",
       "price": 0,
-      "category": "herbal",
+      "category": "tea",
       "priceOnRequest": true
     },
     {
       "name": "Chamomile Tea",
       "price": 0,
-      "category": "herbal",
+      "category": "tea",
       "priceOnRequest": true
     },
     {
       "name": "LemonGrass Tea",
       "price": 0,
-      "category": "herbal",
+      "category": "tea",
       "priceOnRequest": true
     },
     {
       "name": "Green Tea",
       "price": 60,
-      "category": "herbal"
+      "category": "tea"
     },
     {
       "name": "Mint Cloud Hukka",
@@ -386,25 +386,25 @@
     {
       "name": "Kodo Pancake",
       "price": 0,
-      "category": "breakfast",
+      "category": "kitchen",
       "priceOnRequest": true
     },
     {
       "name": "Sweet Makai Pancake",
       "price": 0,
-      "category": "breakfast",
+      "category": "kitchen",
       "priceOnRequest": true
     },
     {
       "name": "Wholewheat Pancake",
       "price": 0,
-      "category": "breakfast",
+      "category": "kitchen",
       "priceOnRequest": true
     },
     {
       "name": "French Toast",
       "price": 0,
-      "category": "breakfast",
+      "category": "kitchen",
       "priceOnRequest": true
     },
     {
@@ -437,11 +437,6 @@
       "icon": "🍵"
     },
     {
-      "id": "herbal",
-      "name": "Herbal Tea",
-      "icon": "🌿"
-    },
-    {
       "id": "smoke",
       "name": "Smoke",
       "icon": "💨"
@@ -452,9 +447,9 @@
       "icon": "🍽️"
     },
     {
-      "id": "breakfast",
-      "name": "Breakfast",
-      "icon": "🥞"
+      "id": "bakery",
+      "name": "Bakery Items",
+      "icon": "🥐"
     }
   ]
 }

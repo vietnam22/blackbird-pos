@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react'
 import { api } from '../utils/api'
-import { MENU_CATEGORIES } from '../data/menu'
 
-function AdminMenuView() {
+function AdminMenuView({ user }) {
   const [menuItems, setMenuItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [selectedCategory, setSelectedCategory] = useState('all')
@@ -28,12 +27,21 @@ function AdminMenuView() {
   // Feedback
   const [feedback, setFeedback] = useState(null)
 
+  // Category manager (add / delete empty categories)
+  const [showCategories, setShowCategories] = useState(false)
+  const [newCatName, setNewCatName] = useState('')
+  const [newCatIcon, setNewCatIcon] = useState('')
+
+  // Categories come from the live menu (server/data/menu.json), the only list of them
+  const [categories, setCategories] = useState([])
+
   useEffect(() => { loadMenu() }, [])
 
   const loadMenu = async () => {
     setLoading(true)
     const data = await api.getMenu()
     setMenuItems(data.items || [])
+    setCategories(data.categories || [])
     setLoading(false)
   }
 
@@ -50,10 +58,26 @@ function AdminMenuView() {
   })
 
   // Group by category for display
-  const groupedItems = MENU_CATEGORIES.map(cat => ({
+  const groupedItems = categories.map(cat => ({
     ...cat,
     items: filteredItems.filter(item => item.category === cat.id)
   })).filter(cat => selectedCategory === 'all' ? cat.items.length > 0 : cat.id === selectedCategory)
+
+  // Category handlers (admin; the server also checks)
+  const handleAddCategory = async () => {
+    const res = await api.addMenuCategory(newCatName, newCatIcon, user?.id)
+    if (!res.success) { showFeedback(res.message || 'Could not add category', 'error'); return }
+    setNewCatName(''); setNewCatIcon('')
+    showFeedback(`${res.category.name} added`)
+    loadMenu()
+  }
+  const handleDeleteCategory = async (cat) => {
+    const res = await api.deleteMenuCategory(cat.id, user?.id)
+    if (!res.success) { showFeedback(res.message || 'Could not delete category', 'error'); return }
+    showFeedback(`${cat.name} deleted`)
+    if (selectedCategory === cat.id) setSelectedCategory('all')
+    loadMenu()
+  }
 
   // Edit handlers
   const openEditModal = (item) => {
@@ -139,8 +163,36 @@ function AdminMenuView() {
       {/* Header */}
       <div style={S.header}>
         <h3 style={S.title}>🍽️ Menu Management</h3>
-        <button onClick={() => setShowAddModal(true)} style={S.addBtn}>+ Add Item</button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button onClick={() => setShowCategories(v => !v)} style={S.catToggleBtn}>🗂️ Categories</button>
+          <button onClick={() => { setNewCategory(categories[0]?.id || ''); setShowAddModal(true) }} style={S.addBtn}>+ Add Item</button>
+        </div>
       </div>
+
+      {showCategories && (
+        <div style={S.catManager}>
+          {categories.map(cat => {
+            const count = menuItems.filter(i => i.category === cat.id).length
+            return (
+              <div key={cat.id} style={S.catRow}>
+                <span>{cat.icon} {cat.name} <span style={{ color: '#888', fontSize: 12 }}>· {count} item{count === 1 ? '' : 's'}</span></span>
+                <button
+                  onClick={() => handleDeleteCategory(cat)}
+                  disabled={count > 0}
+                  title={count ? 'Move or delete its items first' : 'Delete category'}
+                  style={{ ...S.catDelBtn, ...(count ? { opacity: 0.35, cursor: 'not-allowed' } : {}) }}
+                >Delete</button>
+              </div>
+            )
+          })}
+          <div style={S.catAddRow}>
+            <input value={newCatIcon} onChange={e => setNewCatIcon(e.target.value)} placeholder="🥐" style={{ ...S.searchInput, flex: '0 0 60px', textAlign: 'center' }} aria-label="Category icon" />
+            <input value={newCatName} onChange={e => setNewCatName(e.target.value)} placeholder="New category name" style={S.searchInput} />
+            <button onClick={handleAddCategory} disabled={!newCatName.trim()} style={{ ...S.addBtn, opacity: newCatName.trim() ? 1 : 0.4 }}>Add</button>
+          </div>
+          <p style={{ color: '#888', fontSize: 12, margin: '6px 0 0' }}>A category can only be deleted once it has no items.</p>
+        </div>
+      )}
 
       {/* Filters */}
       <div style={S.filters}>
@@ -157,7 +209,7 @@ function AdminMenuView() {
           style={S.categorySelect}
         >
           <option value="all">All Categories</option>
-          {MENU_CATEGORIES.map(cat => (
+          {categories.map(cat => (
             <option key={cat.id} value={cat.id}>{cat.icon} {cat.name}</option>
           ))}
         </select>
@@ -212,7 +264,7 @@ function AdminMenuView() {
 
             <label style={S.label}>Category</label>
             <select value={editCategory} onChange={e => setEditCategory(e.target.value)} style={S.input}>
-              {MENU_CATEGORIES.map(cat => (
+              {categories.map(cat => (
                 <option key={cat.id} value={cat.id}>{cat.icon} {cat.name}</option>
               ))}
             </select>
@@ -263,7 +315,7 @@ function AdminMenuView() {
 
             <label style={S.label}>Category</label>
             <select value={newCategory} onChange={e => setNewCategory(e.target.value)} style={S.input}>
-              {MENU_CATEGORIES.map(cat => (
+              {categories.map(cat => (
                 <option key={cat.id} value={cat.id}>{cat.icon} {cat.name}</option>
               ))}
             </select>
@@ -317,6 +369,11 @@ function AdminMenuView() {
 }
 
 const S = {
+  catToggleBtn: { background: '#3d3d3d', color: '#fff', border: '1px solid #555', padding: '8px 14px', borderRadius: 8, cursor: 'pointer', fontSize: 14 },
+  catManager: { background: '#1e1e1e', borderRadius: 8, padding: 12, marginBottom: 15 },
+  catRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: '1px solid #2e2e2e' },
+  catDelBtn: { background: 'none', border: '1px solid #5a2d2d', color: '#f87171', borderRadius: 6, padding: '4px 10px', cursor: 'pointer', fontSize: 12 },
+  catAddRow: { display: 'flex', gap: 8, marginTop: 10 },
   container: { padding: 10 },
   loading: { textAlign: 'center', padding: 40, color: '#888' },
   header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },

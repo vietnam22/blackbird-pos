@@ -22,3 +22,18 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Crash-safe storage temp/backup files
+server/data/*.tmp
+server/data/*.bak
+
+# Browser tests: throwaway data, screenshots, reports
+tests/e2e/.data
+tests/e2e/screenshots
+test-results
+playwright-report
+server/data/outbox
+tests/sim/.data
+
+# Shop data never goes in git (the app creates server/data from server/seed)
+server/data/

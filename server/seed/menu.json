@@ -1,0 +1,666 @@
+{
+  "items": [
+    {
+      "name": "Espresso",
+      "price": 90,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Doppio",
+      "price": 130,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Oreo Milkshake",
+      "price": 240,
+      "category": "chilled",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Kitkat Shake",
+      "price": 250,
+      "category": "chilled",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Peach Iced Tea",
+      "price": 160,
+      "category": "chilled",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Apple Iced Tea",
+      "price": 160,
+      "category": "chilled",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Lemon Iced Tea",
+      "price": 160,
+      "category": "chilled",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Blackbird Special Lassi",
+      "price": 160,
+      "category": "chilled",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Coke / Diet Coke",
+      "price": 75,
+      "category": "chilled",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Sprite",
+      "price": 75,
+      "category": "chilled",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Lemon Sprite",
+      "price": 85,
+      "category": "chilled",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Classic Milk Tea (Small)",
+      "price": 30,
+      "category": "tea",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Classic Milk Tea (Medium)",
+      "price": 45,
+      "category": "tea",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Masala Milk Tea (Small)",
+      "price": 45,
+      "category": "tea",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Masala Milk Tea (Medium)",
+      "price": 60,
+      "category": "tea",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Black Tea",
+      "price": 25,
+      "category": "tea",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Lemon Tea",
+      "price": 30,
+      "category": "tea",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Hot Lemon",
+      "price": 30,
+      "category": "tea",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Hot Lemon Ginger Honey",
+      "price": 140,
+      "category": "tea",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Hibiscus Tea",
+      "price": 120,
+      "category": "tea",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Spearmint Tea",
+      "price": 80,
+      "category": "tea",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Chamomile Tea",
+      "price": 90,
+      "category": "tea",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Green Tea",
+      "price": 60,
+      "category": "tea",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Mint Cloud Hukka",
+      "price": 400,
+      "category": "smoke",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Surya Red",
+      "price": 30,
+      "category": "smoke",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Surya Light",
+      "price": 30,
+      "category": "smoke",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Surya Fusion",
+      "price": 30,
+      "category": "smoke",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Sikhar Ice",
+      "price": 25,
+      "category": "smoke",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Dozen Chicken MoMo",
+      "price": 200,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Chowmin (Veg)",
+      "price": 120,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Chowmin (Egg)",
+      "price": 160,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Chowmin (Chicken)",
+      "price": 200,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Chicken Keema Noodle",
+      "price": 200,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Chicken Keema Lachha Paratha",
+      "price": 180,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Butter Lachha Paratha",
+      "price": 70,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Chicken Nuggets",
+      "price": 240,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "French Fries",
+      "price": 160,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Sausage Sticks",
+      "price": 60,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Popcorn (Butter)",
+      "price": 120,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Popcorn (Cheese)",
+      "price": 180,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "2pm (Plain)",
+      "price": 100,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "2pm (Egg)",
+      "price": 140,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "2pm (Sausage)",
+      "price": 160,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "ChowChow Peanut Sandheko",
+      "price": 100,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Kodo Pancake",
+      "price": 0,
+      "category": "kitchen",
+      "priceOnRequest": true
+    },
+    {
+      "name": "Sweet Makai Pancake",
+      "price": 0,
+      "category": "kitchen",
+      "priceOnRequest": true
+    },
+    {
+      "name": "Wholewheat Pancake",
+      "price": 0,
+      "category": "kitchen",
+      "priceOnRequest": true
+    },
+    {
+      "name": "French Toast",
+      "price": 0,
+      "category": "kitchen",
+      "priceOnRequest": true
+    },
+    {
+      "name": "Boiled Egg",
+      "price": 40,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Dark Fantasy",
+      "price": 15,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Wai Wai Quick Cooked",
+      "price": 80,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Chicken Keema Only",
+      "price": 100,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Hukka Coil Extra (1 piece)",
+      "price": 50,
+      "category": "smoke",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Oreo Biscuit",
+      "price": 30,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Black Masala Tea",
+      "price": 40,
+      "category": "tea",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Pancake",
+      "price": 125,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Quick Single Cooked",
+      "price": 40,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Surya Sleek Bolt",
+      "price": 30,
+      "category": "smoke",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Peri Peri Fries",
+      "price": 190,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Half Plate Chicken Momo",
+      "price": 100,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Dozen Chicken Fry Momo",
+      "price": 240,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Ginger Milk Tea (Medium)",
+      "price": 55,
+      "category": "tea",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Ristretto",
+      "price": 90,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Lungo",
+      "price": 140,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Flat White",
+      "price": 180,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Affogato",
+      "price": 210,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Americano Single Shot",
+      "price": 110,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Americano Double Shot (Hot)",
+      "price": 140,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Iced Americano",
+      "price": 160,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Mocha (Hot)",
+      "price": 210,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Iced Mocha",
+      "price": 230,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Macchiato (Hot)",
+      "price": 170,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Iced Macchiato",
+      "price": 190,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Cappucino (Hot)",
+      "price": 190,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Iced Cappucino",
+      "price": 210,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Latte (Hot)",
+      "price": 200,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Iced Latte",
+      "price": 220,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Double Latte (Hot)",
+      "price": 230,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Ice Double Latte",
+      "price": 250,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Hot Chocolate",
+      "price": 190,
+      "category": "coffee",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Ginger Milk Tea (Small)",
+      "price": 40,
+      "category": "tea",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Dry Mix Chicken",
+      "price": 200,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Dry Mix Veg",
+      "price": 140,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Chilly Fries",
+      "price": 220,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Roti Roll Veg",
+      "price": 100,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Roti Roll Egg",
+      "price": 140,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Roti Roll Chicken",
+      "price": 180,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Chocolate Milk Shake",
+      "price": 180,
+      "category": "chilled",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Pyaji Pakauda",
+      "price": 140,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Ice-cream",
+      "price": 80,
+      "category": "chilled",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Masala omlete-2 pcs",
+      "price": 130,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Plain omlete-2 pcs",
+      "price": 80,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Veg momo half",
+      "price": 70,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Dozen veg momo",
+      "price": 140,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Halfplate-Chicken chowmin",
+      "price": 100,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "pulse",
+      "price": 25,
+      "category": "smoke",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Hukka Discounted",
+      "price": 300,
+      "category": "smoke",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Peanut Sandheko",
+      "price": 130,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Neemkin",
+      "price": 50,
+      "category": "kitchen",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Muffin",
+      "price": 90,
+      "category": "bakery",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Coconut Cookies",
+      "price": 40,
+      "category": "bakery",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Tutti Fruity",
+      "price": 40,
+      "category": "bakery",
+      "priceOnRequest": false
+    },
+    {
+      "name": "ChocoChip Cookies",
+      "price": 50,
+      "category": "bakery",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Banana Bread",
+      "price": 100,
+      "category": "bakery",
+      "priceOnRequest": false
+    },
+    {
+      "name": "Red Velvet Cookie",
+      "price": 40,
+      "category": "bakery",
+      "priceOnRequest": false
+    }
+  ],
+  "categories": [
+    {
+      "id": "coffee",
+      "name": "Coffee",
+      "icon": "☕"
+    },
+    {
+      "id": "chilled",
+      "name": "Chilled Drinks",
+      "icon": "🧊"
+    },
+    {
+      "id": "tea",
+      "name": "Tea",
+      "icon": "🍵"
+    },
+    {
+      "id": "smoke",
+      "name": "Smoke",
+      "icon": "💨"
+    },
+    {
+      "id": "kitchen",
+      "name": "Kitchen",
+      "icon": "🍽️"
+    },
+    {
+      "id": "bakery",
+      "name": "Bakery Items",
+      "icon": "🥐"
+    }
+  ]
+}

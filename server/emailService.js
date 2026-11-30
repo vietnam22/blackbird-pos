@@ -2,11 +2,24 @@ import nodemailer from 'nodemailer'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
-import { EMAIL_CONFIG } from './emailConfig.js'
+import { formatShifts } from './shifts.js'
+import { monthLabel } from './monthly.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
-const EMAIL_RECIPIENTS_FILE = path.join(__dirname, 'data', 'email_recipients.json')
+
+// The Gmail login lives in server/emailConfig.js, which is NOT in git (it holds a
+// password). Copy server/emailConfig.example.js to emailConfig.js on each machine and
+// fill it in. Without it the app runs normally and just doesn't send emails.
+let EMAIL_CONFIG = { senderEmail: '', appPassword: '', recipients: [], shopName: 'Blackbird Cafe' }
+let emailConfigured = false
+try {
+  EMAIL_CONFIG = { ...EMAIL_CONFIG, ...(await import('./emailConfig.js')).EMAIL_CONFIG }
+  emailConfigured = !!(EMAIL_CONFIG.senderEmail && EMAIL_CONFIG.appPassword)
+} catch {
+  console.warn('\n⚠️  server/emailConfig.js is missing: summary emails will NOT be sent. See server/emailConfig.example.js\n')
+}
+const EMAIL_RECIPIENTS_FILE = path.join(process.env.POS_DATA_DIR ? path.resolve(process.env.POS_DATA_DIR) : path.join(__dirname, 'data'), 'email_recipients.json')
 
 const getRecipients = () => {
   try {
@@ -25,7 +38,83 @@ const transporter = nodemailer.createTransport({
   },
 })
 
+// Set DISABLE_EMAIL=1 when testing so no real emails go out. Emails are also skipped
+// (with a log line) when emailConfig.js is missing.
+const emailDisabled = () => process.env.DISABLE_EMAIL === '1'
+const send = async (message) => {
+  if (!emailConfigured) { console.warn(`[email] not configured, skipped: ${message.subject}`); return }
+  await transporter.sendMail(message)
+}
+
+// Month table (Date / Total In / Total Out), used in the day-end and monthly emails
+const fmtRs = (n) => `Rs. ${(n || 0).toLocaleString()}`
+const monthTableHtml = (month, { showNet = false } = {}) => {
+  const rowDate = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', weekday: 'short', timeZone: 'UTC' })
+  const rows = month.rows.map(r => `
+      <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 6px 8px;">${rowDate(r.date)}${r.opened ? '' : ' <span style="color:#888;font-size:11px;">(closed)</span>'}</td>
+        <td style="padding: 6px 8px; text-align: right; color: #4ade80;">${fmtRs(r.totalIn)}</td>
+        <td style="padding: 6px 8px; text-align: right; color: #f87171;">${fmtRs(r.totalOut)}</td>
+      </tr>`).join('')
+  const { totalIn, totalOut, net } = month.totals
+  return `
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; font-size: 14px; color: #fff;">
+      <tr style="color: #888; font-size: 12px; text-transform: uppercase; border-bottom: 2px solid #444;">
+        <th style="padding: 6px 8px; text-align: left;">Date</th>
+        <th style="padding: 6px 8px; text-align: right;">Total In</th>
+        <th style="padding: 6px 8px; text-align: right;">Total Out</th>
+      </tr>
+      ${rows}
+      <tr style="font-weight: bold; border-top: 2px solid #444;">
+        <td style="padding: 8px;">Total</td>
+        <td style="padding: 8px; text-align: right; color: #4ade80;">${fmtRs(totalIn)}</td>
+        <td style="padding: 8px; text-align: right; color: #f87171;">${fmtRs(totalOut)}</td>
+      </tr>
+      ${showNet ? `<tr style="font-weight: bold;">
+        <td style="padding: 8px;">${net >= 0 ? 'Profit' : 'Loss'}${month.complete ? '' : ' so far'} <span style="color: #888; font-weight: normal; font-size: 12px;">(In − Out)</span></td>
+        <td colspan="2" style="padding: 8px; text-align: right; color: ${net >= 0 ? '#4ade80' : '#f87171'};">${fmtRs(Math.abs(net))}</td>
+      </tr>` : ''}
+    </table>`
+}
+
+export const sendMonthlyEmail = async (month) => {
+  if (emailDisabled()) { console.log('[email disabled] monthly summary:', month.month, month.totals); return { success: false, error: 'Email disabled' } }
+  const label = monthLabel(month.month)
+  const { net } = month.totals
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head><meta charset="UTF-8"></head>
+    <body style="margin: 0; padding: 20px; background: #111;">
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; background: #1a1a1a; color: #fff; border-radius: 12px;">
+        <h2 style="text-align: center;">${EMAIL_CONFIG.shopName} - ${label}</h2>
+        <div style="background: ${net >= 0 ? '#1e3d1e' : '#3d1e1e'}; padding: 20px; border-radius: 8px; text-align: center; margin-bottom: 20px; border: 2px solid ${net >= 0 ? '#4ade80' : '#f87171'};">
+          <p style="margin: 0; font-size: 16px;">${net >= 0 ? 'Profit' : 'Loss'} for the month</p>
+          <p style="margin: 10px 0 0 0; font-size: 32px; font-weight: bold; color: ${net >= 0 ? '#4ade80' : '#f87171'};">${fmtRs(Math.abs(net))}</p>
+        </div>
+        <div style="background: #2a2a2a; border-radius: 8px; padding: 15px;">${monthTableHtml(month, { showNet: true })}</div>
+        <p style="text-align: center; color: #888; font-size: 12px; margin-top: 20px;">Total Out includes inventory, staff wages, daily rent and internet, and the month's electricity. Days the shop was closed still count rent and internet.</p>
+      </div>
+    </body>
+    </html>`
+  try {
+    const recipients = getRecipients()
+    if (recipients.length === 0) return { success: false, error: 'No recipients' }
+    await send({
+      from: `"${EMAIL_CONFIG.shopName}" <${EMAIL_CONFIG.senderEmail}>`,
+      to: recipients.join(', '),
+      subject: `${EMAIL_CONFIG.shopName} - Monthly Summary ${label}: ${net >= 0 ? '+' : '-'}Rs.${Math.abs(net).toLocaleString()}`,
+      html,
+    })
+    return { success: true }
+  } catch (error) {
+    console.error('Failed to send monthly email:', error)
+    return { success: false, error }
+  }
+}
+
 export const sendDayStartEmail = async (dayData) => {
+  if (emailDisabled()) return { success: false, error: 'Email disabled (DISABLE_EMAIL=1)' }
   const { startedBy, startedAt } = dayData
   const date = new Date(startedAt).toLocaleDateString('en-US', {
     weekday: 'long',
@@ -62,7 +151,7 @@ export const sendDayStartEmail = async (dayData) => {
       console.log('No email recipients configured')
       return { success: false, error: 'No recipients' }
     }
-    await transporter.sendMail({
+    await send({
       from: `"${EMAIL_CONFIG.shopName}" <${EMAIL_CONFIG.senderEmail}>`,
       to: recipients.join(', '),
       subject: `[OPEN] ${EMAIL_CONFIG.shopName} - Day Started (${date})`,
@@ -82,24 +171,31 @@ export const sendDayEndEmail = async (summary) => {
     endedBy,
     endedAt,
     soldItemsList = [],
+    soldByCategory = null,
     totalIn = 0,
     inventoryItems = [],
     inventoryTotal = 0,
     staffWages = [],
     totalWages = 0,
     rent = 0,
+    fixedCostAmount = null,
+    fixedCostCountedEarlier = false,
+    fixedCosts = null,
+    electricity = null,
     totalOut = 0,
-    netProfit = 0,
+    expectedCash = 0,
+    expectedQR = 0,
+    creditActivity = [],
+    monthToDate = null,
+    countedCash = null,
+    exchangeTotal = 0,
+    earlierCloses = [],
+    creditOutstanding = null,
+    countedQR = null,
+    cashDifference = null,
+    qrDifference = null,
   } = summary
 
-  // Debug logging to check arrays
-  console.log('=== EMAIL DEBUG ===')
-  console.log('soldItemsList length:', soldItemsList?.length || 0)
-  console.log('soldItemsList:', JSON.stringify(soldItemsList, null, 2))
-  console.log('inventoryItems length:', inventoryItems?.length || 0)
-  console.log('inventoryItems:', JSON.stringify(inventoryItems, null, 2))
-  console.log('staffWages length:', staffWages?.length || 0)
-  console.log('staffWages:', JSON.stringify(staffWages, null, 2))
 
   const formattedDate = new Date(date).toLocaleDateString('en-US', {
     weekday: 'long',
@@ -112,31 +208,29 @@ export const sendDayEndEmail = async (summary) => {
     minute: '2-digit',
   })
 
-  const isProfit = netProfit >= 0
-  const netColor = isProfit ? '#4ade80' : '#f87171'
-  const netBg = isProfit ? '#1e3d1e' : '#3d1e1e'
-  const netLabel = isProfit ? 'Net Profit' : 'Net Loss'
-  const subjectIcon = isProfit ? '[PROFIT]' : '[LOSS]'
+  // Daily emails track money in and out only. Profit/loss is a month-end figure.
 
   // ✅ FIX: Build sales items HTML with explicit filtering and validation
-  let salesHtml = ''
-  if (!soldItemsList || soldItemsList.length === 0) {
-    salesHtml = '<p style="color: #666;">No sales today</p>'
-  } else {
-    const salesParts = []
-    soldItemsList.forEach((item, index) => {
-      if (item && item.name) {  // Validate item exists and has a name
-        salesParts.push(`
-          <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #333;">
-            <span>${item.name} <span style="color: #888;">x${item.quantity || 0}</span></span>
-            <span style="color: #4ade80;">Rs. ${(item.total || 0).toLocaleString()}</span>
+  // Money In, part 1: sales by item
+  const itemsHtml = soldItemsList.length === 0
+    ? '<p style="color: #666;">No sales today</p>'
+    : soldItemsList.map(item => `
+        <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #333;">
+          <span>${item.name} <span style="color: #888;">x${item.quantity || 0}</span></span>
+          <span style="color: #4ade80;">Rs. ${(item.total || 0).toLocaleString()}</span>
+        </div>`).join('')
+
+  // Money In, part 2: each menu category and what it brought in
+  const groups = soldByCategory?.length ? soldByCategory : (soldItemsList.length ? [{ name: 'Items', icon: '', total: soldItemsList.reduce((t, i) => t + (i.total || 0), 0), quantity: 0, items: soldItemsList }] : [])
+  const salesHtml = groups.length === 0
+    ? '<p style="color: #666;">No sales today</p>'
+    : groups.map(g => `
+        <div style="padding: 6px 0; border-bottom: 1px solid #333;">
+          <div style="display: flex; justify-content: space-between; font-weight: bold; padding: 4px 0;">
+            <span>${g.icon ? g.icon + ' ' : ''}${g.name}</span>
+            <span style="color: #4ade80;">Rs. ${(g.total || 0).toLocaleString()}</span>
           </div>
-        `)
-      }
-    })
-    salesHtml = salesParts.join('')
-    console.log('salesParts count:', salesParts.length)
-  }
+        </div>`).join('')
 
   // ✅ FIX: Build inventory items HTML with explicit filtering
   let inventoryHtml = ''
@@ -144,7 +238,7 @@ export const sendDayEndEmail = async (summary) => {
     inventoryHtml = '<p style="color: #666;">No inventory purchases</p>'
   } else {
     const invParts = []
-    inventoryItems.forEach((item, index) => {
+    inventoryItems.forEach((item) => {
       if (item && item.item) {  // Validate item exists
         invParts.push(`
           <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #333;">
@@ -155,7 +249,6 @@ export const sendDayEndEmail = async (summary) => {
       }
     })
     inventoryHtml = invParts.join('')
-    console.log('invParts count:', invParts.length)
   }
 
   // ✅ FIX: Build staff wages HTML with explicit filtering
@@ -164,19 +257,35 @@ export const sendDayEndEmail = async (summary) => {
     staffHtml = '<p style="color: #666;">No staff hours</p>'
   } else {
     const staffParts = []
-    staffWages.forEach((staff, index) => {
+    staffWages.forEach((staff) => {
       if (staff && staff.name) {  // Validate staff exists
         staffParts.push(`
           <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #333;">
-            <span>${staff.name} <span style="color: #888;">${(staff.hours || 0).toFixed(1)}h x Rs.70</span></span>
-            <span style="color: #f87171;">Rs. ${Math.round((staff.hours || 0) * 70).toLocaleString()}</span>
+            <span>${staff.name} <span style="color: #888;">${formatShifts(staff.shifts)} · ${staff.hours || 0}h x Rs.${staff.hourlyRate || 0}</span></span>
+            <span style="color: #f87171;">Rs. ${(staff.amount || 0).toLocaleString()}</span>
           </div>
         `)
       }
     })
     staffHtml = staffParts.join('')
-    console.log('staffParts count:', staffParts.length)
   }
+
+  const describeCredit = (a) => {
+    const amt = `Rs. ${(a.amount || 0).toLocaleString()}`
+    if (a.type === 'credit_given') return { text: `${a.name} took ${amt} on credit${a.table ? ` (${a.table})` : ''}`, color: '#fbbf24' }
+    if (a.type === 'payment_received') return { text: `${a.name} paid ${amt} ${a.method === 'qr' ? 'by QR' : 'cash'}`, color: '#4ade80' }
+    if (a.type === 'creditor_added') return { text: `New creditor: ${a.name}`, color: '#ccc' }
+    if (a.type === 'creditor_removed') return { text: `Creditor removed: ${a.name}`, color: '#ccc' }
+    return null
+  }
+  const creditRows = creditActivity.map(a => ({ a, d: describeCredit(a) })).filter(x => x.d)
+  const creditHtml = creditRows.length === 0
+    ? '<p style="color: #666;">No creditor activity today</p>'
+    : creditRows.map(({ a, d }) => `
+          <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #333;">
+            <span style="color: ${d.color};">${d.text}</span>
+            <span style="color: #888; font-size: 12px;">${new Date(a.timestamp).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}${a.by ? ` · ${a.by}` : ''}</span>
+          </div>`).join('')
 
   const html = `
     <!DOCTYPE html>
@@ -189,13 +298,9 @@ export const sendDayEndEmail = async (summary) => {
         <div style="background: #2a2a2a; padding: 15px; border-radius: 8px; text-align: center; margin-bottom: 20px;">
           <p style="font-size: 18px; margin: 0;">${formattedDate}</p>
           <p style="color: #888; margin: 10px 0;">Closed at <strong>${time}</strong> by <strong>${endedBy.userName}</strong></p>
+          ${earlierCloses.length ? `<p style="color: #fbbf24; margin: 6px 0 0 0; font-size: 13px;">Reopened after ${earlierCloses.length === 1 ? 'an earlier close' : `${earlierCloses.length} earlier closes`} today (${earlierCloses.map(c => new Date(c.endedAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })).join(', ')}). These figures cover the whole day.</p>` : ''}
         </div>
 
-        <!-- Net Result Banner -->
-        <div style="background: ${netBg}; padding: 20px; border-radius: 8px; text-align: center; margin-bottom: 20px; border: 2px solid ${netColor};">
-          <p style="margin: 0; font-size: 16px;">${netLabel}</p>
-          <p style="margin: 10px 0 0 0; font-size: 32px; font-weight: bold; color: ${netColor};">Rs. ${Math.abs(netProfit).toLocaleString()}</p>
-        </div>
 
         <!-- Summary Row -->
         <table width="100%" cellpadding="0" cellspacing="10" style="margin-bottom: 20px;">
@@ -214,9 +319,12 @@ export const sendDayEndEmail = async (summary) => {
         <!-- Money In Section -->
         <div style="background: #2a2a2a; border-radius: 8px; overflow: hidden; margin-bottom: 15px;">
           <div style="background: #1e3d1e; padding: 10px 15px;">
-            <strong>💰 MONEY IN - Sales (${soldItemsList?.length || 0} items)</strong>
+            <strong>💰 MONEY IN</strong>
           </div>
           <div style="padding: 15px;">
+            <p style="color: #888; font-size: 12px; margin: 0 0 8px 0; text-transform: uppercase;">Sales by item</p>
+            ${itemsHtml}
+            <p style="color: #888; font-size: 12px; margin: 18px 0 8px 0; text-transform: uppercase;">Sales by category</p>
             ${salesHtml}
             <div style="display: flex; justify-content: space-between; padding-top: 10px; margin-top: 10px; border-top: 2px solid #444; font-weight: bold;">
               <span>Total Sales</span>
@@ -246,10 +354,13 @@ export const sendDayEndEmail = async (summary) => {
             </div>
 
             <p style="color: #888; font-size: 12px; margin: 15px 0 10px 0; text-transform: uppercase;">Fixed Costs</p>
-            <div style="display: flex; justify-content: space-between; padding: 5px 0;">
-              <span>Daily Rent + Utilities</span>
-              <span style="color: #f87171;">Rs. ${rent.toLocaleString()}</span>
-            </div>
+            ${fixedCostCountedEarlier
+              ? `<div style="display: flex; justify-content: space-between; padding: 5px 0;"><span>Rent + Internet</span><span style="color: #888;">Rs. ${(fixedCostAmount || 0).toLocaleString()}, already counted in today's earlier close</span></div>`
+              : fixedCosts
+                ? `<div style="display: flex; justify-content: space-between; padding: 5px 0;"><span>🏠 Rent</span><span style="color: #f87171;">Rs. ${fixedCosts.rent.toLocaleString()}</span></div>
+            <div style="display: flex; justify-content: space-between; padding: 5px 0;"><span>🌐 Internet</span><span style="color: #f87171;">Rs. ${fixedCosts.internet.toLocaleString()}</span></div>`
+                : `<div style="display: flex; justify-content: space-between; padding: 5px 0;"><span>Rent + Utilities</span><span style="color: #f87171;">Rs. ${rent.toLocaleString()}</span></div>`}
+            ${electricity ? `<div style="display: flex; justify-content: space-between; padding: 5px 0;"><span>⚡ Electricity for the month <span style="color: #888;">${electricity.units} units × Rs. ${electricity.rate}</span></span><span style="color: #f87171;">Rs. ${electricity.amount.toLocaleString()}</span></div>` : ''}
 
             <div style="display: flex; justify-content: space-between; padding-top: 10px; margin-top: 10px; border-top: 2px solid #444; font-weight: bold;">
               <span>Total Expenses</span>
@@ -257,6 +368,64 @@ export const sendDayEndEmail = async (summary) => {
             </div>
           </div>
         </div>
+
+        <!-- Day close summary: the same as the "Day Closed Successfully" screen -->
+        ${(() => {
+          const diffRow = (d) => d == null ? '' : `
+              <div style="display: flex; justify-content: space-between; padding: 4px 0; font-weight: bold; color: ${d === 0 ? '#4ade80' : d > 0 ? '#fbbf24' : '#f87171'};">
+                <span>${d === 0 ? 'Matches' : d > 0 ? 'Over' : 'Short'}</span><span>${d === 0 ? '✔' : `Rs. ${Math.abs(d).toLocaleString()}`}</span>
+              </div>`
+          const block = (label, expected, counted, d) => `
+            <div style="background: #333; border-radius: 8px; padding: 12px 15px; margin-bottom: 10px;">
+              <div style="color: #aaa; font-size: 13px; margin-bottom: 6px;">${label}</div>
+              <div style="display: flex; justify-content: space-between; padding: 4px 0;"><span>Expected</span><span>Rs. ${(expected || 0).toLocaleString()}</span></div>
+              <div style="display: flex; justify-content: space-between; padding: 4px 0;"><span>Counted</span><span style="font-weight: bold;">${counted == null ? '—' : `Rs. ${counted.toLocaleString()}`}</span></div>
+              ${diffRow(d)}
+            </div>`
+          return `
+        <div style="background: #2a2a2a; border-radius: 8px; overflow: hidden; margin-bottom: 15px;">
+          <div style="background: #2d3d2d; padding: 10px 15px;"><strong>✅ DAY CLOSE SUMMARY</strong></div>
+          <div style="padding: 15px;">
+            ${block('💵 Cash in counter', expectedCash, countedCash, cashDifference)}
+            ${block('📱 QR received', expectedQR, countedQR, qrDifference)}
+            ${exchangeTotal > 0 ? `<p style="color: #aaa; font-size: 13px; margin: 0 0 10px 0;">💱 Includes Rs. ${exchangeTotal.toLocaleString()} exchanged (customers paid QR and took cash)</p>` : ''}
+            <table width="100%" cellpadding="0" cellspacing="8"><tr>
+              <td style="background: #333; padding: 12px; border-radius: 8px; text-align: center; width: 50%;">
+                <p style="margin: 0; color: #888; font-size: 12px;">🧾 Total Sales</p>
+                <p style="margin: 5px 0 0 0; font-size: 18px; font-weight: bold;">Rs. ${totalIn.toLocaleString()}</p>
+              </td>
+              <td style="background: #333; padding: 12px; border-radius: 8px; text-align: center; width: 50%;">
+                <p style="margin: 0; color: #888; font-size: 12px;">📦 Inventory Spent</p>
+                <p style="margin: 5px 0 0 0; font-size: 18px; font-weight: bold; color: #f87171;">Rs. ${inventoryTotal.toLocaleString()}</p>
+              </td>
+            </tr></table>
+          </div>
+        </div>`
+        })()}
+
+        <!-- Creditor activity -->
+        <div style="background: #2a2a2a; border-radius: 8px; overflow: hidden; margin-bottom: 15px;">
+          <div style="background: #3d3420; padding: 10px 15px;">
+            <strong>💳 CREDITOR ACTIVITY (${creditRows.length})</strong>
+          </div>
+          <div style="padding: 15px;">
+            ${creditHtml}
+            ${creditOutstanding ? `
+            <div style="display: flex; justify-content: space-between; padding-top: 10px; margin-top: 10px; border-top: 2px solid #444; font-weight: bold;">
+              <span>Total credit remaining</span>
+              <span style="color: #fbbf24;">Rs. ${creditOutstanding.total.toLocaleString()}</span>
+            </div>` : ''}
+          </div>
+        </div>
+
+        ${monthToDate ? `
+        <!-- Month so far -->
+        <div style="background: #2a2a2a; border-radius: 8px; overflow: hidden; margin-bottom: 15px;">
+          <div style="background: #1e2d3d; padding: 10px 15px;">
+            <strong>📆 ${monthLabel(monthToDate.month).toUpperCase()} SO FAR</strong>
+          </div>
+          <div style="padding: 10px;">${monthTableHtml(monthToDate, { showNet: true })}</div>
+        </div>` : ''}
 
         <p style="text-align: center; color: #888; font-size: 12px; margin-top: 20px;">
           Generated by ${EMAIL_CONFIG.shopName} POS System
@@ -266,19 +435,29 @@ export const sendDayEndEmail = async (summary) => {
     </html>
   `
 
+  // Test mode: build the email exactly as it would be sent, but save it to the data
+  // folder's outbox instead of sending it, so tests can check it against history
+  if (emailDisabled()) {
+    const outbox = path.join(process.env.POS_DATA_DIR ? path.resolve(process.env.POS_DATA_DIR) : path.join(__dirname, 'data'), 'outbox')
+    fs.mkdirSync(outbox, { recursive: true })
+    fs.writeFileSync(path.join(outbox, `day-end-${summary.dayId}.json`), JSON.stringify({ summary, html }, null, 2))
+    console.log('[email disabled] day-end email saved to outbox for', summary.dayId)
+    return { success: false, error: 'Email disabled' }
+  }
+
   try {
     const recipients = getRecipients()
     if (recipients.length === 0) {
       console.log('No email recipients configured')
       return { success: false, error: 'No recipients' }
     }
-    
+
     console.log('Sending email with HTML length:', html.length)
     
-    await transporter.sendMail({
+    await send({
       from: `"${EMAIL_CONFIG.shopName}" <${EMAIL_CONFIG.senderEmail}>`,
       to: recipients.join(', '),
-      subject: `${subjectIcon} ${EMAIL_CONFIG.shopName} - Daily Summary: ${isProfit ? '+' : '-'}Rs.${Math.abs(netProfit).toLocaleString()} (${formattedDate})`,
+      subject: `${EMAIL_CONFIG.shopName} - Daily Summary (${formattedDate}): In Rs.${totalIn.toLocaleString()} · Out Rs.${totalOut.toLocaleString()}`,
       html,
     })
     console.log('Day end email sent successfully!')
