@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
-import { resetData, readData, login, startDay, passElectricityIfAsked, PIN } from './helpers.js'
+import { resetData, readData, login, startDay, passElectricityIfAsked, shot, PIN, confirmEmailSent } from './helpers.js'
 
 const api = 'http://localhost:3199/api'
 const rs = (n) => `Rs. ${(n || 0).toLocaleString()}`
@@ -52,6 +52,7 @@ test('the day-end email and history show the same figures', async ({ page, reque
   await page.getByPlaceholder('Enter password').fill(PIN.admin)
   await page.getByRole('button', { name: 'Confirm' }).click()
   await expect(page.getByText('Day Closed Successfully')).toBeVisible()
+  await expect(page.getByText('4 bills')).toBeVisible() // bill count on the closed screen
 
   // History (what Admin → History shows) vs the email that went out
   const day = readData('days.json').history[0]
@@ -72,6 +73,9 @@ test('the day-end email and history show the same figures', async ({ page, reque
     expect(email.html).toContain(rs(n))
   }
   expect(email.html).toContain(`Short`)
+  // Number of bills, in the Total In box and both Total Sales lines
+  expect(history.billCount).toBe(4)
+  expect(email.html.split(`${history.billCount} bills`).length - 1).toBe(3)
   expect(email.html).toContain(rs(Math.abs(history.cashDifference)))
 
   // 3. And the figures are what this day actually was
@@ -82,12 +86,29 @@ test('the day-end email and history show the same figures', async ({ page, reque
   expect(history.totalWages).toBe(Math.round(8.5 * 70))                         // 595
 
   // 4. The History screen shows the same Total Out, and so does the month
+  await confirmEmailSent(page)
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.getByRole('button', { name: '⚙️ Admin' }).click()
   await page.getByRole('button', { name: '📅 History' }).click()
   await page.getByRole('button', { name: '📊 Daily Summary' }).click()
   await page.locator('button', { hasText: 'in Rs.' }).first().click()
   await expect(page.getByText('TOTAL OUT', { exact: true }).locator('..')).toContainText(rs(history.totalOut))
+  await expect(page.getByText('TOTAL IN', { exact: true }).locator('..')).toContainText('4 bills')
+
+  // Cash breakdown adds up to the expected cash: 2000 + 620 + 0 − 480 − 300 = 1840
+  const breakdown = page.getByText('💵 Cash breakdown').locator('..')
+  for (const [label, amount] of [['Opening cash', 2000], ['+ Sales in cash', 620], ['+ Credit repaid in cash', 0],
+                                 ['− Inventory bought with cash', 480], ['− Exchanges', 300], ['= Expected cash', 1840],
+                                 ['Counted at close', 1830], ['Short', 10]]) {
+    await expect(breakdown.locator('div', { hasText: label }).last()).toContainText(rs(amount))
+  }
+  // QR breakdown: 370 sales + 50 credit repaid + 300 exchanges = 720, counted 720
+  const qr = page.getByText('📱 QR breakdown').locator('..')
+  for (const [label, amount] of [['+ Sales by QR', 370], ['+ Credit repaid by QR', 50], ['+ Exchanges', 300], ['= Expected QR', 720], ['Counted at close', 720]]) {
+    await expect(qr.locator('div', { hasText: label }).last()).toContainText(rs(amount))
+  }
+  await expect(qr).toContainText('Matches')
+  await shot(page, '23-cash-breakdown')
   const months = (await (await request.get(`${api}/months`)).json()).months
   const month = await (await request.get(`${api}/months/${months.at(-1)}`)).json()
   expect(month.rows.find(r => r.opened).totalOut).toBe(history.totalOut)

@@ -3,14 +3,15 @@ import cors from 'cors'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
-import { sendDayStartEmail, sendDayEndEmail, sendMonthlyEmail } from './emailService.js'
+import { sendDayStartEmail, buildDayEndEmail, buildMonthlyEmail } from './emailService.js'
+import { initOutbox, queueEmail, pendingEmails, sendPending, startAutoRetry } from './outbox.js'
 import { readJSON, writeJSON } from './storage.js'
 import { shiftsError, shiftsHours, sortShifts } from './shifts.js'
 import { checkPhone } from './phone.js'
 import { nameKey, cleanName, slugId, INVENTORY_UNITS } from './catalog.js'
 import { trackReport } from './track.js'
 import { hashPassword, verifyPassword, passwordError, publicUser, findLogin } from './auth.js'
-import { accountOf, balanceOf, allocate, remainingOn } from './credit.js'
+import { accountOf, balanceOf, allocate, remainingOn, lastActivityOf } from './credit.js'
 import { itemsTotal, prepaidTotal, tabDue, newItemUid, splitBill } from './tabs.js'
 import { monthSummary, availableMonths, dailyFixedFor, electricityOn, FIXED_COSTS, localDate, todayLocal, isLastDayOfMonth, previousMonth, monthLabel } from './monthly.js'
 import { daySummary, rangeSummary, periodBounds, outstandingCredits, applyWages, wageAmount, withoutInventoryEntry, withoutExchange, belongsToDay } from './summary.js'
@@ -56,6 +57,9 @@ const INVENTORY_FILE = path.join(DATA_DIR, 'inventory.json')
 const EXCHANGES_FILE = path.join(DATA_DIR, 'exchanges.json')
 // Monthly electricity: { months: { 'YYYY-MM': { units, rate, amount, enteredBy, enteredAt } } }
 const ELECTRICITY_FILE = path.join(DATA_DIR, 'electricity.json')
+// Tracking Favorites: { groups: [{ id, name, unit, items: [menu item names] }] }
+const FAVORITES_FILE = path.join(DATA_DIR, 'favorites.json')
+const readFavorites = () => readJSON(FAVORITES_FILE, { groups: [] }).groups || []
 const readElectricity = () => readJSON(ELECTRICITY_FILE, { months: {} }).months || {}
 // Admin-managed list of what can be restocked: { categories: [{ id, name }], items: [{ id, name, categoryId, unit, removedAt? }] }
 const INVENTORY_CATALOG_FILE = path.join(DATA_DIR, 'inventory_catalog.json')
@@ -64,6 +68,8 @@ const CREDIT_LOGS_FILE = path.join(DATA_DIR, 'credit_logs.json')
 const EMAIL_RECIPIENTS_FILE = path.join(DATA_DIR, 'email_recipients.json')
 const MENU_FILE = path.join(DATA_DIR, 'menu.json')
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json')
+// Day-end and monthly emails waiting to go out (see server/outbox.js)
+initOutbox(path.join(DATA_DIR, 'email_outbox.json'))
 
 // dailyRent: the starting daily rent. Later changes are in rentHistory
 // ([{ from: 'YYYY-MM-DD', amount }]) so past days keep the rent they had.
@@ -547,7 +553,7 @@ const computeDay = (day) => {
     bills: readJSON(BILLS_FILE, { completedBills: [], openTabs: {} }).completedBills,
     inventory: readJSON(INVENTORY_FILE, { entries: [], requests: [] }),
     exchanges: readJSON(EXCHANGES_FILE, { exchanges: [] }).exchanges,
-    settings: { ...settings, dailyRent: fixed.charged, fixedCosts: fixed.breakdown, electricity: fixed.electricity, categories: readJSON(MENU_FILE, { categories: [] }).categories || [] },
+    settings: { ...settings, dailyRent: fixed.charged, fixedCosts: fixed.breakdown, electricity: fixed.electricity, categories: readJSON(MENU_FILE, { categories: [] }).categories || [], favorites: readFavorites() },
   })
   result.summary.fixedCostAmount = fixed.amount
   result.summary.fixedCostCountedEarlier = fixed.countedEarlier
@@ -739,12 +745,17 @@ app.post('/api/days/end', (req, res) => {
   data.currentDay = null
   writeJSON(DAYS_FILE, data)
 
-  // Day-end email, with this month so far
+  // Day-end email, with this month so far. It is built now from the saved summary and
+  // put in the outbox; the close screen then waits for it to be sent (POST /emails/send)
   const settings = readSettings()
   const ym = localDate(endedDay.startedAt, settings.utcOffsetMinutes).slice(0, 7)
-  sendDayEndEmail({ ...summary, endedBy: endedDay.endedBy, endedAt: endedDay.endedAt, date: endedDay.startedAt, monthToDate: computeMonth(ym), earlierCloses: endedDay.closes || [], creditOutstanding: creditOutstandingNow() })
-    .then(r => console.log('Day end email result:', r))
-    .catch(err => console.error('Day end email error:', err))
+  const dayLabel = new Date(`${localDate(endedDay.startedAt, settings.utcOffsetMinutes)}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+  try {
+    const email = buildDayEndEmail({ ...summary, endedBy: endedDay.endedBy, endedAt: endedDay.endedAt, date: endedDay.startedAt, monthToDate: computeMonth(ym), earlierCloses: endedDay.closes || [], creditOutstanding: creditOutstandingNow() })
+    queueEmail({ kind: 'day-end', key: endedDay.id, label: `Day-end summary for ${dayLabel}`, ...email })
+  } catch (err) {
+    console.error('Could not build the day-end email:', err)
+  }
 
   // Full monthly email: for this month if today is its last day, and for last month if
   // it was never sent (e.g. the shop was closed on the 30th/31st)
@@ -754,16 +765,33 @@ app.post('/api/days/end', (req, res) => {
   if (availableMonths([...data.history], settings.utcOffsetMinutes, settings.startDate).includes(prev)) toSend.push(prev)
   const sent = new Set(settings.monthlyEmailsSent || [])
   const pending = [...new Set(toSend)].filter(m => !sent.has(m))
-  if (pending.length) {
-    writeJSON(SETTINGS_FILE, { ...readJSON(SETTINGS_FILE, {}), monthlyEmailsSent: [...sent, ...pending] })
-    for (const m of pending) {
-      sendMonthlyEmail(computeMonth(m))
-        .then(r => console.log(`Monthly email ${m}:`, r))
-        .catch(err => console.error(`Monthly email ${m} error:`, err))
+  for (const m of pending) {
+    try {
+      queueEmail({ kind: 'monthly', key: m, label: `Monthly summary for ${monthLabel(m)}`, ...buildMonthlyEmail(computeMonth(m)) })
+    } catch (err) {
+      console.error(`Could not build the monthly email for ${m}:`, err)
     }
   }
+  // monthlyEmailsSent = queued in the outbox (it is sent from there, however long it takes)
+  if (pending.length) writeJSON(SETTINGS_FILE, { ...readJSON(SETTINGS_FILE, {}), monthlyEmailsSent: [...sent, ...pending] })
+
+  // Start sending straight away, so it goes out even if the screen is closed now
+  sendPending().catch(() => {})
 
   res.json({ success: true, day: endedDay })
+})
+
+// ============ EMAIL OUTBOX ============
+// Day-end and monthly emails that haven't gone out yet (drives the home screen's red bar)
+app.get('/api/emails/pending', (req, res) => {
+  res.json({ pending: pendingEmails() })
+})
+
+// Try to send everything unsent now, waiting up to 20 seconds. The close dialog and the
+// home screen's "Resend email" call this.
+app.post('/api/emails/send', async (req, res) => {
+  const { pending, stillTrying } = await sendPending()
+  res.json({ success: pending.length === 0, pending, stillTrying })
 })
 
 // ============ MONTHLY SUMMARY ============
@@ -797,6 +825,26 @@ app.get('/api/track', (req, res) => {
     },
   )
   res.json({ success: true, ...report })
+})
+
+// ============ TRACKING FAVORITES ============
+app.get('/api/favorites', (req, res) => res.json({ groups: readFavorites() }))
+
+// { groups: [{ id?, name, unit, items }], editorId }: admin only, replaces the whole list
+app.put('/api/favorites', (req, res) => {
+  if (!adminFrom(req.body.editorId)) return res.status(403).json({ success: false, message: 'Only an admin can change favorites' })
+  const menuNames = new Set(readMenu().items.map(i => i.name))
+  const groups = []
+  for (const g of req.body.groups || []) {
+    const name = cleanName(g.name)
+    if (!name) return res.status(400).json({ success: false, message: 'Every favorite needs a name' })
+    if (groups.some(x => nameKey(x.name) === nameKey(name))) return res.status(400).json({ success: false, message: `"${name}" is listed twice` })
+    const items = [...new Set((g.items || []).filter(n => menuNames.has(n)))]
+    if (!items.length) return res.status(400).json({ success: false, message: `Pick at least one menu item for "${name}"` })
+    groups.push({ id: g.id || slugId(name, groups.map(x => x.id)), name, unit: cleanName(g.unit), items })
+  }
+  writeJSON(FAVORITES_FILE, { groups })
+  res.json({ success: true, groups })
 })
 
 // ============ SETTINGS (rent) ============
@@ -1092,7 +1140,7 @@ app.get('/api/creditors', (req, res) => {
   const bills = readBills().completedBills
   const creditors = readCreditors().creditors
     .filter(c => !c.removedAt)
-    .map(c => ({ ...c, balance: balanceOf(bills, c.id) }))
+    .map(c => ({ ...c, balance: balanceOf(bills, c.id), lastActivityAt: lastActivityOf(bills, c.id) }))
   res.json({ creditors })
 })
 
@@ -1412,6 +1460,8 @@ app.delete('/api/menu/:name', (req, res) => {
 const PORT = Number(process.env.PORT) || 3001
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`)
+  // Anything left unsent (no internet, or the server was stopped) goes out now
+  startAutoRetry()
   const open = readDays().currentDay
   // After a power cut the open day simply continues
   if (open) console.log(`Resuming open day started ${new Date(open.startedAt).toLocaleString('en-NP')} by ${open.startedBy?.userName}`)

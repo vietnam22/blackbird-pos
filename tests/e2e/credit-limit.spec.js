@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { resetData, readData, login, openTable, addItem, shot, PIN } from './helpers.js'
+import { resetData, readData, login, enterPin, openTable, addItem, shot, PIN } from './helpers.js'
 
 test.beforeEach(() => resetData())
 
@@ -19,7 +19,7 @@ test('credit limit: no one can owe more than the limit; admin changes it under S
   await request.post(`${api}/tabs/Table%208/cancel`)
 
   // The pay screen says so and blocks Confirm
-  await login(page, PIN.admin)
+  await login(page, PIN.sandhya)
   await openTable(page, 'Table 1')
   await addItem(page, 'Mocha (Hot)') // 190 → fits (room 200)
   await page.getByRole('button', { name: 'Add one more Mocha (Hot)' }).click() // 380 → too much
@@ -42,6 +42,8 @@ test('credit limit: no one can owe more than the limit; admin changes it under S
   await expect(page.getByRole('button', { name: /Day Active/ })).toBeVisible()
 
   // Admin → Settings → Credit Limit shows who is at/over and lets the limit change
+  await page.getByRole('button', { name: 'Logout' }).click()
+  await enterPin(page, PIN.admin)
   await page.getByRole('button', { name: '⚙️ Admin' }).click()
   await page.getByRole('button', { name: '⚙️ Settings' }).click()
   await page.getByRole('button', { name: /Credit Limit/ }).click()

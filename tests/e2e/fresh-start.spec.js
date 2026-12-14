@@ -48,7 +48,7 @@ test('first run from server/seed: every screen opens cleanly with empty data', a
   await expect(page.getByText('User Management')).toBeVisible()
   await page.getByRole('button', { name: '📅 History' }).click()
   await visit('📊 Daily Summary', 'No days yet'); await page.getByRole('button', { name: '← Back' }).last().click()
-  await visit('📆 Monthly Summary', /Profit so far|No days recorded yet|December 2026/); await page.getByRole('button', { name: '← Back' }).last().click()
+  await visit('📆 Monthly Summary', /(Profit|Loss) so far|No days recorded yet/); await page.getByRole('button', { name: '← Back' }).last().click()
   await visit('🔎 Track Sales & Inventory', 'Pick menu items'); await page.getByRole('button', { name: '← Back' }).last().click()
   await page.getByRole('button', { name: '⚙️ Settings' }).click()
   for (const [name, mustSee] of [
@@ -71,10 +71,10 @@ test('first run from server/seed: every screen opens cleanly with empty data', a
   await page.getByPlaceholder('Enter password').fill('blackbird1')
   await page.getByRole('button', { name: 'Confirm' }).click()
   await expect(page.getByRole('button', { name: /Day Active/ })).toBeVisible()
-  await page.getByText('Table 1', { exact: true }).click()
-  await page.getByRole('button', { name: /Coffee/ }).click()
-  await expect(page.getByRole('button', { name: /^Espresso\s*Rs\. 90/ })).toBeVisible()
-  await back()
+  // As admin the tables are locked: tapping one does nothing
+  await expect(page.getByText('Logged in as admin: tables are locked')).toBeVisible()
+  await page.getByText('Table 1', { exact: true }).click({ force: true })
+  await expect(page.getByRole('heading', { name: 'Table 1' })).toHaveCount(0)
   await visit(/Sales/, 'Total Sales'); await back()
   await page.getByRole('button', { name: /Day Active/ }).click()
   await page.getByRole('button', { name: 'End Day & Close Shop' }).click()

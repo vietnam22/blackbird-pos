@@ -36,6 +36,10 @@ const transporter = nodemailer.createTransport({
     user: EMAIL_CONFIG.senderEmail,
     pass: EMAIL_CONFIG.appPassword,
   },
+  // A weak connection can otherwise hang for many minutes
+  connectionTimeout: 30_000,
+  greetingTimeout: 30_000,
+  socketTimeout: 60_000,
 })
 
 // Set DISABLE_EMAIL=1 when testing so no real emails go out. Emails are also skipped
@@ -44,6 +48,34 @@ const emailDisabled = () => process.env.DISABLE_EMAIL === '1'
 const send = async (message) => {
   if (!emailConfigured) { console.warn(`[email] not configured, skipped: ${message.subject}`); return }
   await transporter.sendMail(message)
+}
+
+const dataDir = () => (process.env.POS_DATA_DIR ? path.resolve(process.env.POS_DATA_DIR) : path.join(__dirname, 'data'))
+
+// Send one built email ({ subject, html }) to the current recipients. Throws on failure.
+// Used by the outbox (server/outbox.js) for the day-end and monthly emails.
+// Test mode (DISABLE_EMAIL=1): nothing goes out and it counts as sent, unless the file
+// <data>/email-test-fail exists, which makes it fail like a dead internet connection
+// (or, if the file says "slow", like one that hangs for 25 seconds first).
+export const deliverEmail = async ({ subject, html }) => {
+  if (emailDisabled()) {
+    const flag = path.join(dataDir(), 'email-test-fail')
+    if (fs.existsSync(flag)) {
+      if (fs.readFileSync(flag, 'utf8').trim() === 'slow') await new Promise(r => setTimeout(r, 25_000))
+      throw new Error('getaddrinfo ENOTFOUND smtp.gmail.com (simulated: no internet)')
+    }
+    console.log('[email disabled] would send:', subject)
+    return
+  }
+  if (!emailConfigured) throw new Error('Email is not set up on this computer (server/emailConfig.js is missing)')
+  const recipients = getRecipients()
+  if (recipients.length === 0) throw new Error('No one to send it to. Add an address in Admin → Settings → Summary Emails')
+  await transporter.sendMail({
+    from: `"${EMAIL_CONFIG.shopName}" <${EMAIL_CONFIG.senderEmail}>`,
+    to: recipients.join(', '),
+    subject,
+    html,
+  })
 }
 
 // Month table (Date / Total In / Total Out), used in the day-end and monthly emails
@@ -77,8 +109,8 @@ const monthTableHtml = (month, { showNet = false } = {}) => {
     </table>`
 }
 
-export const sendMonthlyEmail = async (month) => {
-  if (emailDisabled()) { console.log('[email disabled] monthly summary:', month.month, month.totals); return { success: false, error: 'Email disabled' } }
+// The full monthly email, built once and queued in the outbox
+export const buildMonthlyEmail = (month) => {
   const label = monthLabel(month.month)
   const { net } = month.totals
   const html = `
@@ -97,19 +129,9 @@ export const sendMonthlyEmail = async (month) => {
       </div>
     </body>
     </html>`
-  try {
-    const recipients = getRecipients()
-    if (recipients.length === 0) return { success: false, error: 'No recipients' }
-    await send({
-      from: `"${EMAIL_CONFIG.shopName}" <${EMAIL_CONFIG.senderEmail}>`,
-      to: recipients.join(', '),
-      subject: `${EMAIL_CONFIG.shopName} - Monthly Summary ${label}: ${net >= 0 ? '+' : '-'}Rs.${Math.abs(net).toLocaleString()}`,
-      html,
-    })
-    return { success: true }
-  } catch (error) {
-    console.error('Failed to send monthly email:', error)
-    return { success: false, error }
+  return {
+    subject: `${EMAIL_CONFIG.shopName} - Monthly Summary ${label}: ${net >= 0 ? '+' : '-'}Rs.${Math.abs(net).toLocaleString()}`,
+    html,
   }
 }
 
@@ -165,7 +187,8 @@ export const sendDayStartEmail = async (dayData) => {
   }
 }
 
-export const sendDayEndEmail = async (summary) => {
+// The day-end email, built once at close from the saved summary and queued in the outbox
+export const buildDayEndEmail = (summary) => {
   const {
     date,
     endedBy,
@@ -188,6 +211,8 @@ export const sendDayEndEmail = async (summary) => {
     creditActivity = [],
     monthToDate = null,
     countedCash = null,
+    billCount = 0,
+    favorites = [],
     exchangeTotal = 0,
     earlierCloses = [],
     creditOutstanding = null,
@@ -308,6 +333,7 @@ export const sendDayEndEmail = async (summary) => {
             <td style="background: #1e3d1e; padding: 15px; border-radius: 8px; text-align: center; width: 50%;">
               <p style="margin: 0; color: #888; font-size: 12px;">TOTAL IN</p>
               <p style="margin: 5px 0 0 0; font-size: 20px; color: #4ade80; font-weight: bold;">Rs. ${totalIn.toLocaleString()}</p>
+              <p style="margin: 4px 0 0 0; color: #bbf7d0; font-size: 13px;">${billCount} ${billCount === 1 ? 'bill' : 'bills'}</p>
             </td>
             <td style="background: #3d1e1e; padding: 15px; border-radius: 8px; text-align: center; width: 50%;">
               <p style="margin: 0; color: #888; font-size: 12px;">TOTAL OUT</p>
@@ -326,8 +352,15 @@ export const sendDayEndEmail = async (summary) => {
             ${itemsHtml}
             <p style="color: #888; font-size: 12px; margin: 18px 0 8px 0; text-transform: uppercase;">Sales by category</p>
             ${salesHtml}
+            ${favorites.length ? `
+            <p style="color: #888; font-size: 12px; margin: 18px 0 8px 0; text-transform: uppercase;">⭐ Favorites</p>
+            ${favorites.map(f => `
+            <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #333;">
+              <span><strong>${f.name}</strong> <span style="color: #fbbf24;">${f.quantity.toLocaleString()}${f.unit ? ' ' + f.unit : ''}</span></span>
+              <span style="color: #4ade80;">Rs. ${f.revenue.toLocaleString()}</span>
+            </div>`).join('')}` : ''}
             <div style="display: flex; justify-content: space-between; padding-top: 10px; margin-top: 10px; border-top: 2px solid #444; font-weight: bold;">
-              <span>Total Sales</span>
+              <span>Total Sales <span style="color: #888; font-weight: normal;">(${billCount} ${billCount === 1 ? 'bill' : 'bills'})</span></span>
               <span style="color: #4ade80;">Rs. ${totalIn.toLocaleString()}</span>
             </div>
           </div>
@@ -393,6 +426,7 @@ export const sendDayEndEmail = async (summary) => {
               <td style="background: #333; padding: 12px; border-radius: 8px; text-align: center; width: 50%;">
                 <p style="margin: 0; color: #888; font-size: 12px;">🧾 Total Sales</p>
                 <p style="margin: 5px 0 0 0; font-size: 18px; font-weight: bold;">Rs. ${totalIn.toLocaleString()}</p>
+                <p style="margin: 2px 0 0 0; color: #888; font-size: 12px;">${billCount} ${billCount === 1 ? 'bill' : 'bills'}</p>
               </td>
               <td style="background: #333; padding: 12px; border-radius: 8px; text-align: center; width: 50%;">
                 <p style="margin: 0; color: #888; font-size: 12px;">📦 Inventory Spent</p>
@@ -435,35 +469,15 @@ export const sendDayEndEmail = async (summary) => {
     </html>
   `
 
-  // Test mode: build the email exactly as it would be sent, but save it to the data
-  // folder's outbox instead of sending it, so tests can check it against history
+  // Test mode: also keep a copy beside the data, so tests can check it against history
   if (emailDisabled()) {
-    const outbox = path.join(process.env.POS_DATA_DIR ? path.resolve(process.env.POS_DATA_DIR) : path.join(__dirname, 'data'), 'outbox')
+    const outbox = path.join(dataDir(), 'outbox')
     fs.mkdirSync(outbox, { recursive: true })
     fs.writeFileSync(path.join(outbox, `day-end-${summary.dayId}.json`), JSON.stringify({ summary, html }, null, 2))
-    console.log('[email disabled] day-end email saved to outbox for', summary.dayId)
-    return { success: false, error: 'Email disabled' }
   }
 
-  try {
-    const recipients = getRecipients()
-    if (recipients.length === 0) {
-      console.log('No email recipients configured')
-      return { success: false, error: 'No recipients' }
-    }
-
-    console.log('Sending email with HTML length:', html.length)
-    
-    await send({
-      from: `"${EMAIL_CONFIG.shopName}" <${EMAIL_CONFIG.senderEmail}>`,
-      to: recipients.join(', '),
-      subject: `${EMAIL_CONFIG.shopName} - Daily Summary (${formattedDate}): In Rs.${totalIn.toLocaleString()} · Out Rs.${totalOut.toLocaleString()}`,
-      html,
-    })
-    console.log('Day end email sent successfully!')
-    return { success: true }
-  } catch (error) {
-    console.error('Failed to send day end email:', error)
-    return { success: false, error }
+  return {
+    subject: `${EMAIL_CONFIG.shopName} - Daily Summary (${formattedDate}): In Rs.${totalIn.toLocaleString()} · Out Rs.${totalOut.toLocaleString()}`,
+    html,
   }
 }

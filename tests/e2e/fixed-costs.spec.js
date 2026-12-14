@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
-import { resetData, readData, login, shot, PIN } from './helpers.js'
+import { resetData, readData, login, shot, PIN, confirmEmailSent } from './helpers.js'
 
 const api = 'http://localhost:3199/api'
 
@@ -53,6 +53,7 @@ test('last day of the month: closing asks for electricity, which goes into Total
   expect(month.rows.find(r => r.date === '2026-10-31').totalOut).toBe(4108)
 
   // History spells each cost out
+  await confirmEmailSent(page)
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.getByRole('button', { name: '⚙️ Admin' }).click()
   await page.getByRole('button', { name: '📅 History' }).click()

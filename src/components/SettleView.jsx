@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { checkPhone } from '../../server/phone.js'
 import { api } from '../utils/api'
+import { likelyCashAmounts } from '../utils/cash'
 
 const PAYMENT_MODES = [
   { id: 'cash', label: '💵 Cash', color: '#2d5a2d' },
@@ -17,6 +18,8 @@ const PAYMENT_MODES = [
 function SettleView({ table, items, total, isSplit = false, extraTowardTable = 0, prepaidAmount = 0, customerName, onBack, onConfirm, user }) {
   const [selectedPayment, setSelectedPayment] = useState(null)
   const [cashAmount, setCashAmount] = useState('')
+  // Cash payments: what the customer handed over, so the screen can show the change
+  const [tendered, setTendered] = useState('')
   const [qrAmount, setQrAmount] = useState('')
   const [creditPart, setCreditPart] = useState('')
   const [processing, setProcessing] = useState(false)
@@ -69,9 +72,17 @@ function SettleView({ table, items, total, isSplit = false, extraTowardTable = 0
   const num = (v) => parseInt(v) || 0
   const partialSum = num(cashAmount) + num(qrAmount) + num(creditPart)
 
+  // Change to give back for a cash payment (optional: blank means exact / not entered)
+  const tenderedNum = parseInt(tendered) || 0
+  const cashShort = selectedPayment === 'cash' && tendered !== '' && tenderedNum < total
+  const changeDue = selectedPayment === 'cash' && tendered !== '' && tenderedNum >= total ? tenderedNum - total : null
+  // Quick buttons: exact, then the bill rounded up to the notes customers hand over
+  const quickCash = likelyCashAmounts(total)
+
   const validatePayment = () => {
     if (!selectedPayment) return false
     if (overLimit) return false
+    if (cashShort) return false
     if (selectedPayment === 'credit') return !!selectedCreditor
     if (selectedPayment === 'cash_qr') return num(cashAmount) + num(qrAmount) === total
     if (selectedPayment === 'partial') {
@@ -109,7 +120,7 @@ function SettleView({ table, items, total, isSplit = false, extraTowardTable = 0
       paymentDetails.cashAmount = parseInt(cashAmount)
       paymentDetails.qrAmount = parseInt(qrAmount)
     }
-    setCompletedBillInfo({ table, customerName, total, paymentLabel: getPaymentLabel(), paymentDetails })
+    setCompletedBillInfo({ table, customerName, total, paymentLabel: getPaymentLabel(), paymentDetails, changeDue })
     setShowSuccess(true)
     setProcessing(false)
   }
@@ -237,12 +248,34 @@ function SettleView({ table, items, total, isSplit = false, extraTowardTable = 0
               <h3>Payment Mode</h3>
               <div style={styles.paymentGrid}>
                 {PAYMENT_MODES.map(mode => (
-                  <button key={mode.id} onClick={() => { setSelectedPayment(mode.id); setCashAmount(''); setQrAmount(''); setCreditPart(''); if (mode.id !== 'credit' && mode.id !== 'partial') setSelectedCreditor(null) }}
+                  <button key={mode.id} onClick={() => { setSelectedPayment(mode.id); setCashAmount(''); setQrAmount(''); setCreditPart(''); setTendered(''); if (mode.id !== 'credit' && mode.id !== 'partial') setSelectedCreditor(null) }}
                     style={{ ...styles.paymentButton, background: selectedPayment === mode.id ? mode.color : '#3d3d3d', borderColor: selectedPayment === mode.id ? '#fff' : '#555' }}>
                     {mode.label}
                   </button>
                 ))}
               </div>
+              {selectedPayment === 'cash' && (
+                <div style={styles.tenderBox}>
+                  <div style={styles.tenderLabel}>Cash received from customer</div>
+                  <div style={styles.quickRow}>
+                    {quickCash.map(n => (
+                      <button key={n} onClick={() => setTendered(String(n))}
+                        style={{ ...styles.quickBtn, ...(tenderedNum === n && tendered !== '' ? styles.quickBtnOn : {}) }}>
+                        {n === total ? 'Exact' : `Rs. ${n.toLocaleString()}`}
+                      </button>
+                    ))}
+                  </div>
+                  <input type="number" inputMode="numeric" value={tendered} onChange={e => setTendered(e.target.value.replace(/[^0-9]/g, ''))}
+                    placeholder="Or type the amount" style={styles.tenderInput} aria-label="Cash received" />
+                  {changeDue != null && (
+                    <div style={styles.changeBox}>
+                      <div style={styles.changeLabel}>Give back</div>
+                      <div style={styles.changeValue}>Rs. {changeDue.toLocaleString()}</div>
+                    </div>
+                  )}
+                  {cashShort && <div style={styles.shortBox}>Rs. {(total - tenderedNum).toLocaleString()} short</div>}
+                </div>
+              )}
               {selectedPayment === 'cash_qr' && (
                 <div style={styles.splitSection}>
                   <div style={styles.splitInputs}>
@@ -299,6 +332,12 @@ function SettleView({ table, items, total, isSplit = false, extraTowardTable = 0
               {completedBillInfo.customerName && <p style={styles.successCustomer}>👤 {completedBillInfo.customerName}</p>}
               <p style={styles.successTotal}>Rs. {completedBillInfo.total.toLocaleString()}</p>
               <p style={styles.successPayment}>{completedBillInfo.paymentLabel}</p>
+              {completedBillInfo.changeDue != null && (
+                <div style={{ ...styles.changeBox, marginTop: 12 }}>
+                  <div style={styles.changeLabel}>Give back</div>
+                  <div style={styles.changeValue}>Rs. {completedBillInfo.changeDue.toLocaleString()}</div>
+                </div>
+              )}
             </div>
             {saveError && <p style={styles.saveError}>{saveError}</p>}
             <button onClick={handleSuccessOk} disabled={saving} style={{ ...styles.successButton, opacity: saving ? 0.6 : 1, cursor: saving ? 'wait' : 'pointer' }}>{saving ? 'Saving…' : saveError ? 'Retry' : 'OK'}</button>
@@ -326,6 +365,16 @@ const styles = {
   paymentGrid: { display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px', marginTop: '15px' },
   paymentButton: { padding: '20px 15px', border: '2px solid #555', borderRadius: '8px', color: '#fff', fontSize: '14px', fontWeight: 'bold', cursor: 'pointer', transition: 'all 0.2s' },
   splitSection: { marginTop: '20px' },
+  tenderBox: { marginTop: '20px', background: '#1e1e1e', borderRadius: '12px', padding: '16px' },
+  tenderLabel: { color: '#aaa', fontSize: '15px', marginBottom: '10px' },
+  quickRow: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', marginBottom: '12px' },
+  quickBtn: { padding: '16px 8px', fontSize: '18px', fontWeight: 'bold', borderRadius: '10px', border: '2px solid #555', background: '#333', color: '#fff', cursor: 'pointer' },
+  quickBtnOn: { background: '#2d5a2d', borderColor: '#4ade80' },
+  tenderInput: { width: '100%', padding: '16px', fontSize: '26px', textAlign: 'center', borderRadius: '10px', border: '2px solid #555', background: '#333', color: '#fff', boxSizing: 'border-box' },
+  changeBox: { marginTop: '14px', background: '#1e3d1e', border: '2px solid #4ade80', borderRadius: '12px', padding: '14px', textAlign: 'center' },
+  changeLabel: { color: '#bbf7d0', fontSize: '16px' },
+  changeValue: { color: '#4ade80', fontSize: '44px', fontWeight: 'bold', lineHeight: 1.1 },
+  shortBox: { marginTop: '14px', background: '#3d1e1e', border: '2px solid #f87171', borderRadius: '12px', padding: '14px', textAlign: 'center', color: '#f87171', fontSize: '22px', fontWeight: 'bold' },
   splitInputs: { display: 'flex', gap: '15px' },
   splitInput: { flex: 1 },
   splitWarning: { color: '#e74c3c', fontSize: '13px', marginTop: '10px' },

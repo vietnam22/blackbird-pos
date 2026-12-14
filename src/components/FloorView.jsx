@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { api } from '../utils/api'
+import { PendingEmailsBar } from './EmailStatus'
 import { tabDue } from '../../server/tabs.js'
 
 // Table layout configuration
@@ -95,6 +96,7 @@ function FloorView({
 
   // What the open tables still owe; "(Rs. X)" on the home screen = today's sales if they all paid now
   const openTabsDue = Object.values(openTabs || {}).reduce((sum, tab) => sum + Math.max(0, tabDue(tab)), 0)
+  const isAdmin = user.role === 'admin'
   const isDayActive = dayStatus?.currentDay !== null
 
   return (
@@ -141,6 +143,14 @@ function FloorView({
         )}
       </div>
 
+      <PendingEmailsBar refreshKey={`${dayStatus?.currentDay?.id}-${dayStatus?.history?.length}`} />
+
+      {isDayActive && isAdmin && (
+        <div style={styles.adminBanner}>
+          🔒 Logged in as admin: tables are locked. Log out so staff can take orders.
+        </div>
+      )}
+
       {!isDayActive && (
         <div style={styles.closedBanner}>
           🔴 Day is closed. Start the day to take orders.
@@ -149,14 +159,16 @@ function FloorView({
 
       <div style={{
         ...styles.floor,
-        opacity: isDayActive ? 1 : 0.5,
-        pointerEvents: isDayActive ? 'auto' : 'none',
+        // Orders only while the day is open, and never as admin (so staff must log in)
+        opacity: isDayActive && !isAdmin ? 1 : 0.5,
+        pointerEvents: isDayActive && !isAdmin ? 'auto' : 'none',
       }}>
         {TABLES.map(table => (
           <div
             key={table.name}
             style={getTableStyle(table.name, table.style)}
-            onClick={() => onTableClick(table.name)}
+            onClick={() => { if (isDayActive && !isAdmin) onTableClick(table.name) }}
+            aria-disabled={!isDayActive || isAdmin}
           >
             {getTableDisplay(table.name)}
           </div>
@@ -187,6 +199,7 @@ const styles = {
   navButtonWithBadge: { background: '#333', color: '#fff', border: 'none', padding: '10px 18px', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', position: 'relative' },
   notificationBubble: { position: 'absolute', top: '-8px', right: '-8px', background: '#f97316', color: '#fff', fontSize: '11px', fontWeight: 'bold', minWidth: '20px', height: '20px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 5px', boxShadow: '0 2px 4px rgba(0,0,0,0.3)' },
   notificationBubbleCredit: { position: 'absolute', top: '-8px', right: '-8px', background: '#ef4444', color: '#fff', fontSize: '11px', fontWeight: 'bold', minWidth: '20px', height: '20px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 5px', boxShadow: '0 2px 4px rgba(0,0,0,0.3)' },
+  adminBanner: { background: '#2a3240', color: '#93c5fd', textAlign: 'center', padding: '12px', borderRadius: '8px', marginBottom: '20px' },
   closedBanner: { background: '#3d1e1e', color: '#f87171', textAlign: 'center', padding: '12px', borderRadius: '8px', marginBottom: '20px' },
   floor: { display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gridTemplateRows: 'repeat(8, 60px)', gap: '10px', maxWidth: '900px', margin: '0 auto', transition: 'opacity 0.3s' },
   table: { border: '2px solid #444', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 'bold', cursor: 'pointer', transition: 'background 0.3s', textAlign: 'center', padding: '4px' },

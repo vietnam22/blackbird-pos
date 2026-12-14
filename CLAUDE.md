@@ -54,7 +54,8 @@ server/
   credit.js         creditor balances, repayment allocation (oldest bill first)
   phone.js          Nepal phone validation (also imported by the screens)
   shifts.js         shift rules (half-hour times, no overlaps, hours from shifts); also imported by src/utils/staffHours.js
-  emailService.js   nodemailer (Gmail): day-start and day-end summary emails
+  emailService.js   nodemailer (Gmail): builds the day-end and monthly emails, sends the day-start one
+  outbox.js         day-end/monthly email outbox: saved, sent, retried until Gmail accepts it
   emailConfig.js    sender address, app password, fallback recipients, shop name
   data/*.json       the database (NOT in git; created from seed/ on first start)
   seed/*.json       starting data for a new install
@@ -80,7 +81,9 @@ src/
   - `GET /api/users` never returns PINs or hashes (`publicUser`).
   - Day start/end confirmation asks admins for their password and staff for their PIN.
   - The logged-in user lives only in React state, so a page refresh logs them out.
-- **Admin screen:** three tabs: Users, History, and ⚙️ Settings (`AdminSettingsView`). Settings lists Menu, Inventory Items, Fixed Costs, Credit Limit and Summary Emails. New admin settings go there, not in new tabs.
+  - **Admin sessions:** an admin is logged out after 10 minutes with no pointer, key or scroll activity. The timer is in `App.jsx`; a warning bar shows during the last minute. Staff never time out.
+  - **Admins can't take orders:** FloorView locks the tables and the Counter while an admin is logged in, so staff have to log in to work. `tests/e2e/admin-session.spec.js` covers both rules (using Playwright's fake clock).
+- **Admin screen:** three tabs: Users, History, and ⚙️ Settings (`AdminSettingsView`). Settings lists Menu, Inventory Items, Tracking Favorites, Fixed Costs, Credit Limit and Summary Emails. New admin settings go there, not in new tabs.
 - **Roles** are `admin` and `staff`. They are enforced only in the UI, with checks like `user.role === 'admin'` (FloorView, InventoryView, CreditorView). The server checks nothing.
 - **Styling** is mostly inline style objects (`const styles = {...}` at the bottom of each component). Keep using that pattern.
 - `api.js` methods catch errors and return fallback values, such as `{ success: false }` or empty arrays, rather than throwing. Many GET calls add a `?_t=Date.now()` cache-buster.
@@ -127,8 +130,15 @@ src/
   - The End Day screens deliberately show no rates, wages or profit. Only Admin → History shows pay.
   - Next is a blind count: staff enter the cash in the counter and the QR received **without being shown any expected figure**. These are sent with `POST /days/end` (`countedCash`, `countedQR`, both required) and are never editable.
   - The summary (expected vs counted, with the difference) appears only after the day is closed. The email shows the same.
+  - The number of bills (`summary.billCount`, the same figure as the home screen's "Today: N bills") shows on the closed screen, in history's Total In, and in the email's Total In and both Total Sales lines.
   - `POST /days/end` computes the final summary, saves it as `day.summary`, and emails that same object. **Never compute email figures anywhere else.** History and the monthly table read the same snapshot, which is why they always match the email.
-    - With `DISABLE_EMAIL=1`, the day-end email is built in full and saved to `<data>/outbox/day-end-<dayId>.json` instead of being sent.
+    - **The day-end email is mandatory** ([server/outbox.js](server/outbox.js), `email_outbox.json`). At close the day-end email (and any monthly email due) is built once (`buildDayEndEmail` / `buildMonthlyEmail` in `emailService.js`) and queued in the outbox; the close is saved first, so a failed email never loses the day.
+      - An email is marked `sentAt` only once Gmail accepts it (its `html` is then dropped). Unsent ones are retried on server start, every 5 minutes, and by `POST /api/emails/send`, which waits up to 20 s (`ATTEMPT_MS`). A send already running is never started twice. Reclosing a reopened day replaces its unsent email.
+      - The Day Closed screen shows `EmailSendDialog` ([src/components/EmailStatus.jsx](src/components/EmailStatus.jsx)): "Sending…", "Still trying…" after 10 s; OK only once sent; on failure the WiFi/hotspot message and **Resend email**; after 3 failed tries, "Close without email".
+      - `PendingEmailsBar` on the home screen (`GET /api/emails/pending`) shows a red "Not sent yet" bar with Resend until everything is sent.
+      - `settings.monthlyEmailsSent` means queued in the outbox.
+      - Test mode: with `DISABLE_EMAIL=1` sending counts as sent, unless `<data>/email-test-fail` exists (fails like no internet; content `slow` hangs 25 s first). `setInternet()` in `tests/e2e/helpers.js`; covered by `tests/e2e/day-end-email.spec.js` and the month simulation (unsent on Dec 31, sent by itself at the next start).
+    - With `DISABLE_EMAIL=1`, the day-end email is also saved in full to `<data>/outbox/day-end-<dayId>.json`.
     - `tests/e2e/email-matches-history.spec.js` compares that saved email against history, figure by figure.
     - Corrections made after the close (shifts, inventory or exchange undo) update history, but don't resend the email.
   - After close, only an admin can change shifts (`PUT /days/<id>/wages`, checked against `editorId`). The first-entered shifts and hours are kept as `originalShifts`/`originalHours`, and the snapshot's wage and profit figures are recalculated. The email is not resent.
@@ -138,6 +148,7 @@ src/
   - Each part of a repayment is stored in that bill's `creditPayments` (`paymentId`, `dayId`). A bill whose remaining amount reaches zero is marked `creditPaid`.
   - A repayment needs an open day, so it's counted in that day's cash or QR.
   - **Credit limit:** `POST /api/bills` refuses a credit or partial bill if the creditor's balance plus the bill's credit part would exceed `settings.creditLimit`. The pay screen shows how much room is left and disables Confirm.
+  - `GET /creditors` also returns `lastActivityAt` (`lastActivityOf`: their latest credit bill or repayment). The list shows it as "Last activity: N days ago".
   - Staff can add creditors and record payments. Only an admin can remove a creditor, and only when the balance is zero (`DELETE /creditors/:id?editorId=`). A credit bill must have a valid `creditorId`.
 - **Monthly summary** (`GET /api/months`, `GET /api/months/YYYY-MM`, [server/monthly.js](server/monthly.js)):
   - One row per calendar date (shop time). The month **does no calculating of its own**: each row's Total In and Total Out are copied from that date's daily summary (the snapshot, or the live summary for the open day). The only exception is a date with no day at all, which gets In 0 and Out = that date's fixed cost.
@@ -151,6 +162,10 @@ src/
 - **💱 Exchanges** (`exchanges.json`, `/api/exchanges`): a customer sends QR and takes the same amount in cash.
   - Staff record it, and it needs an open day. It lowers expected cash and raises expected QR. It is not a sale or an expense.
   - An admin can undo one (`/exchanges/:id/void`), which also corrects a closed day (`withoutExchange`).
+- **⭐ Tracking Favorites** (`favorites.json`, `GET`/`PUT /api/favorites`, Settings → Tracking Favorites): admin-made groups of menu items with a unit, e.g. Cigarettes (pcs) or Coffee (cups). Each item sold counts as 1 unit of its group.
+  - `favoritesSummary` in `summary.js` adds `summary.favorites` (`[{ name, unit, quantity, revenue }]`) to every day. It's saved in the snapshot, so later changes to the groups don't rewrite closed days.
+  - Shown under "Sales by category", inside Money In in the day-end email and in history. Items are matched by menu item name.
+- **Cash and QR breakdowns** (Admin → History → Daily Summary, not in the email): opening cash + cash sales + cash credit repayments − cash inventory − exchanges = expected cash; QR sales + QR credit repayments + exchanges = expected QR. Each is followed by what was counted and the difference, all read from the saved summary.
 - **Expected drawer amounts:** expected cash = starting cash + cash sales + cash credit repayments − inventory paid in cash − exchanges. Expected QR = QR sales + QR credit repayments + exchanges. QR inventory is *not* subtracted, because the owner tracks QR spending on the phone. It still counts as an expense in profit.
 - **Split ("sub") bills** ([server/tabs.js](server/tabs.js), shared with the screens):
   - Each tab item has a `uid`. A sub bill is `POST /api/bills` with `split: { itemIds, extra }`.
@@ -158,6 +173,7 @@ src/
   - What the table still owes = items − prepaid (`tabDue`). If a sub bill takes the last items, the prepaid amount comes off that sub bill instead (`splitBill`).
   - For every bill, the server works out the items and total from the tab. If the screen's `clientTotal` doesn't match, it refuses the bill.
   - A tab with prepaid money can't be cancelled, and items can't be removed if that would leave it owing less than the prepaid amount.
+- **Cash change:** on the pay screen, the Cash option shows "Cash received" quick buttons from `src/utils/cash.js` (exact, then the bill rounded up to 10, 50, 100, 500 and 1,000: the notes customers hand over) and a big "Give back Rs X". The completed popup repeats it. This is screen-only; nothing extra is stored. Entering the cash is optional, but too little disables Confirm. Covered by `tests/e2e/cash-change.spec.js`.
 - **Bill items are always listed in full** (`src/utils/items.js`). Never truncate to "+N more".
 - **Settling a bill:** `App.handleConfirmSettle` builds the bill. `POST /api/bills` then records it and deletes the table's open tab in the same write. It rejects the request (`alreadySettled`) if that table has no open tab, which stops a repeated tap from saving the same bill twice.
 - IDs are made with `Date.now()`.

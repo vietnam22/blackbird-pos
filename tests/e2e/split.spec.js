@@ -4,8 +4,8 @@ import { resetData, readData, login, startDay, openTable, addItem, payWith, shot
 test.beforeEach(() => resetData())
 
 test('split bill: pay for some items plus extra, rest stays on the table', async ({ page }) => {
-  await login(page, PIN.admin)
-  await startDay(page, PIN.admin)
+  await login(page, PIN.sandhya)
+  await startDay(page, PIN.sandhya)
   await openTable(page, 'Table 3')
   await addItem(page, 'Espresso')                       // 90
   await page.getByRole('button', { name: 'Add one more Espresso' }).click()
@@ -37,8 +37,8 @@ test('split bill: pay for some items plus extra, rest stays on the table', async
 })
 
 test('credit + cash/QR: the three amounts must add up', async ({ page }) => {
-  await login(page, PIN.admin)
-  await startDay(page, PIN.admin)
+  await login(page, PIN.sandhya)
+  await startDay(page, PIN.sandhya)
   await openTable(page, 'Table 4')
   await addItem(page, 'Mocha (Hot)')                    // 190
   await page.getByRole('button', { name: 'Add one more Mocha (Hot)' }).click() // 380

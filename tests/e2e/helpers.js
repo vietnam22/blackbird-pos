@@ -97,3 +97,19 @@ export const endDayViaApi = async (request, body) => {
   if (due) await request.post(`${api}/electricity`, { data: { month: due.month, units: 0, rate: 1, enteredBy: 'test' } })
   return request.post(`${api}/days/end`, { data: body })
 }
+
+// After End Day the summary email dialog covers the closed screen until the email is
+// sent (in tests it "sends" at once). Tap OK to get to the closed screen.
+export const confirmEmailSent = async (page) => {
+  await expect(page.getByRole('heading', { name: 'Email sent' })).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('dialog', { name: 'Summary email' }).getByRole('button', { name: 'OK' }).click()
+  await expect(page.getByText('📧 Summary email sent')).toBeVisible()
+}
+
+// Make the test server's email sending fail like a dead internet connection (or work again)
+// up: true | false | 'slow' (hangs 25 s, then fails)
+export const setInternet = (up) => {
+  const flag = path.join(DATA, 'email-test-fail')
+  if (up === true) fs.rmSync(flag, { force: true })
+  else fs.writeFileSync(flag, up === 'slow' ? 'slow' : 'no internet')
+}

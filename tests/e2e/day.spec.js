@@ -4,8 +4,8 @@ import { resetData, readData, login, startDay, openTable, addItem, payWith, shot
 test.beforeEach(() => resetData())
 
 test('a full day: start, order, +/−, settle, blind count, close', async ({ page }) => {
-  await login(page, PIN.admin)
-  await startDay(page, PIN.admin, '1000')
+  await login(page, PIN.sandhya)
+  await startDay(page, PIN.sandhya, '1000')
 
   // Order on Table 1: Espresso, then + for a second one
   await openTable(page, 'Table 1')
@@ -36,7 +36,7 @@ test('a full day: start, order, +/−, settle, blind count, close', async ({ pag
   await page.getByPlaceholder('Count the drawer').fill('1170')
   await page.getByPlaceholder('Check the QR app').fill('0')
   await page.getByRole('button', { name: 'Next' }).click()
-  await page.getByPlaceholder('Enter password').fill(PIN.admin)
+  await page.getByPlaceholder('Enter PIN').fill(PIN.sandhya)
   await page.getByRole('button', { name: 'Confirm' }).click()
 
   await expect(page.getByText('Day Closed Successfully')).toBeVisible()
@@ -51,8 +51,8 @@ test('a full day: start, order, +/−, settle, blind count, close', async ({ pag
 })
 
 test('tapping OK several times records the bill once', async ({ page }) => {
-  await login(page, PIN.admin)
-  await startDay(page, PIN.admin)
+  await login(page, PIN.sandhya)
+  await startDay(page, PIN.sandhya)
   await openTable(page, 'Table 2')
   await addItem(page, 'Espresso')
   await page.getByRole('button', { name: /^Pay Now/ }).click()

@@ -4,12 +4,14 @@ import AdminInventoryCatalogView from './AdminInventoryCatalogView'
 import AdminFixedCostsView from './AdminFixedCostsView'
 import AdminCreditLimitView from './AdminCreditLimitView'
 import AdminEmailsView from './AdminEmailsView'
+import AdminFavoritesView from './AdminFavoritesView'
 
 // Admin → Settings: everything the admin sets up once and changes now and then,
 // gathered in one list so the Admin tabs stay short.
 const SECTIONS = [
   { id: 'menu', icon: '🍽️', title: 'Menu', desc: 'Dishes, prices and menu categories' },
   { id: 'inventory', icon: '📦', title: 'Inventory Items', desc: 'What can be restocked, with fixed names and units' },
+  { id: 'favorites', icon: '⭐', title: 'Tracking Favorites', desc: 'Groups of items counted together in the daily summary' },
   { id: 'fixedCosts', icon: '💡', title: 'Fixed Costs', desc: 'Rent, internet and monthly electricity' },
   { id: 'creditLimit', icon: '💳', title: 'Credit Limit', desc: 'The most one person can owe' },
   { id: 'emails', icon: '✉️', title: 'Summary Emails', desc: 'Who gets the day-end and monthly emails' },
@@ -23,10 +25,11 @@ function AdminSettingsView({ user }) {
     return (
       <div>
         <button onClick={() => setOpen(null)} style={S.backLink}>← Settings</button>
-        <div style={open === 'menu' || open === 'inventory' || open === 'fixedCosts' ? undefined : S.card}>
+        <div style={open === 'menu' || open === 'inventory' || open === 'fixedCosts' || open === 'favorites' ? undefined : S.card}>
           {open === 'menu' && <AdminMenuView user={user} />}
           {open === 'inventory' && <AdminInventoryCatalogView user={user} />}
           {open === 'fixedCosts' && <AdminFixedCostsView user={user} />}
+          {open === 'favorites' && <AdminFavoritesView user={user} />}
           {open === 'creditLimit' && <AdminCreditLimitView user={user} />}
           {open === 'emails' && <AdminEmailsView />}
         </div>

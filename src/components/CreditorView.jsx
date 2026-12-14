@@ -14,6 +14,12 @@ import { allocate } from '../../server/credit.js'
 
 const rs = (n) => `Rs. ${(n || 0).toLocaleString()}`
 const fmtDate = (ts) => new Date(ts).toLocaleString('en-NP', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+// "today", "yesterday", "28 days ago": by calendar day on this computer's clock
+const daysAgo = (ts) => {
+  const day = (d) => { const x = new Date(d); return Date.UTC(x.getFullYear(), x.getMonth(), x.getDate()) }
+  const n = Math.round((day(Date.now()) - day(ts)) / 86400000)
+  return n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`
+}
 const capitalize = (str) => str.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
 
 function BillCard({ bill, showRemaining }) {
@@ -310,6 +316,7 @@ function CreditorView({ user, onBack }) {
                   <div style={{ textAlign: 'left', minWidth: 0 }}>
                     <div style={{ fontWeight: 'bold' }}>{c.name}</div>
                     <div style={styles.muted}>📞 {formatPhone(c.phone)}</div>
+                    <div style={styles.lastActivity}>{c.lastActivityAt ? `Last activity: ${daysAgo(c.lastActivityAt)}` : 'No activity yet'}</div>
                     {activity && (
                       <div style={styles.glowNote}>
                         🔔 {describeLog(activity.latest)} · {activity.latest.createdBy || activity.latest.recordedBy} · {fmtDate(activity.latest.timestamp)}
@@ -425,6 +432,7 @@ const styles = {
   newTag: { background: '#ef4444', color: '#fff', fontSize: '10px', fontWeight: 'bold', padding: '2px 6px', borderRadius: '4px', marginRight: '8px' },
   tab: { padding: '8px 20px', border: '1px solid #444', borderRadius: '20px', color: '#fff', cursor: 'pointer', fontSize: '14px' },
   content: { maxWidth: '600px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '10px' },
+  lastActivity: { color: '#777', fontSize: '11px', marginTop: '2px' },
   muted: { color: '#888', fontSize: '13px' },
   emptyText: { color: '#666', textAlign: 'center', padding: '15px' },
   summaryCard: { background: '#3d1e1e', border: '1px solid #5a2d2d', borderRadius: '12px', padding: '15px', textAlign: 'center' },

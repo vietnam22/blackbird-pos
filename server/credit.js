@@ -27,6 +27,16 @@ export const creditorBills = (bills, creditorId) =>
 export const balanceOf = (bills, creditorId) =>
   creditorBills(bills, creditorId).reduce((s, b) => s + remainingOn(b), 0)
 
+// When this creditor last put something on credit or paid something back (ISO), or null
+export const lastActivityOf = (bills, creditorId) => {
+  let last = null
+  for (const b of creditorBills(bills, creditorId)) {
+    if (b.timestamp && (!last || b.timestamp > last)) last = b.timestamp
+    for (const p of b.creditPayments || []) if (p.paidAt && (!last || p.paidAt > last)) last = p.paidAt
+  }
+  return last
+}
+
 // Full account view for one creditor
 export const accountOf = (bills, creditorId) => {
   const all = creditorBills(bills, creditorId).map(b => ({

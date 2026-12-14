@@ -40,6 +40,22 @@ export const outstandingCredits = (allBills) => {
 // Items with no (or an unknown) category go under "Other". Removed categories map to
 // where their items went: Herbal Tea → Tea, Breakfast → Kitchen.
 const CATEGORY_ALIASES = { herbal: 'tea', breakfast: 'kitchen' }
+// Tracking Favorites: admin-made groups of menu items counted together, e.g.
+// "Cigarettes" (pcs) = Surya Red + Surya Light + … Each item sold counts as 1 unit of
+// its group, whatever the item. Returns [{ id, name, unit, quantity, revenue }].
+export const favoritesSummary = (soldItems, groups = []) =>
+  groups.map(g => {
+    const names = new Set(g.items || [])
+    const sold = soldItems.filter(i => names.has(i.name))
+    return {
+      id: g.id,
+      name: g.name,
+      unit: g.unit || '',
+      quantity: sold.reduce((t, i) => t + i.quantity, 0),
+      revenue: sold.reduce((t, i) => t + i.total, 0),
+    }
+  })
+
 export const soldByCategory = (soldItems, categories = []) => {
   const groups = new Map()
   for (const it of soldItems) {
@@ -183,6 +199,7 @@ export const daySummary = (day, { bills, inventory, settings, exchanges = [] }) 
   const summary = applyWages({
     ...base,
     soldByCategory: soldByCategory(base.soldItemsList, settings.categories),
+    favorites: favoritesSummary(base.soldItemsList, settings.favorites),
     dayId: day.id,
     startedAt: day.startedAt,
     endedAt: day.endedAt || null,

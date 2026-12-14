@@ -128,7 +128,7 @@ function AdminDaysView({ user, onBack }) {
             {tab === 'summary' && (
               <>
                 <div style={S.inOut}>
-                  <div style={{ ...S.inOutBox, background: '#1e3d1e' }}><span style={S.boxLbl}>TOTAL IN</span><span style={{ ...S.inOutVal, color: '#4ade80' }}>{rs(s.totalSales)}</span></div>
+                  <div style={{ ...S.inOutBox, background: '#1e3d1e' }}><span style={S.boxLbl}>TOTAL IN</span><span style={{ ...S.inOutVal, color: '#4ade80' }}>{rs(s.totalSales)}</span><span style={S.boxSub}>{s.billCount} {s.billCount === 1 ? 'bill' : 'bills'}</span></div>
                   <div style={{ ...S.inOutBox, background: '#3d1e1e' }}><span style={S.boxLbl}>TOTAL OUT</span><span style={{ ...S.inOutVal, color: '#f87171' }}>{rs(s.totalOut)}</span></div>
                 </div>
                 <div style={S.grid}>
@@ -137,6 +137,32 @@ function AdminDaysView({ user, onBack }) {
                   <CountBox label="💵 Cash in counter" expected={s.expectedCash} counted={s.countedCash} diff={s.cashDifference} />
                   <CountBox label="📱 QR received" expected={s.expectedQR} counted={s.countedQR} diff={s.qrDifference} />
                   {s.exchangeTotal > 0 && <Box label="💱 Exchanged" value={rs(s.exchangeTotal)} sub={`${s.exchangeCount} × QR in, cash out`} />}
+                </div>
+                {/* How the expected cash was reached, from the same saved summary */}
+                <div style={S.section}>
+                  <div style={S.secTitle}>💵 Cash breakdown</div>
+                  <Row label="Opening cash" value={rs(s.startingCash)} />
+                  <Row label="+ Sales in cash (incl. cash part of split and credit + cash bills)" value={rs(s.cashFromSales)} />
+                  <Row label="+ Credit repaid in cash" value={rs(s.cashFromCredit)} />
+                  <Row label="− Inventory bought with cash" value={rs(s.inventoryCash)} />
+                  <Row label="− Exchanges (QR in, cash given out)" value={rs(s.exchangeTotal || 0)} />
+                  <Row bold label="= Expected cash" value={rs(s.expectedCash)} />
+                  {s.countedCash != null && <>
+                    <Row label="Counted at close" value={rs(s.countedCash)} />
+                    <Row bold label={s.cashDifference === 0 ? 'Matches' : s.cashDifference > 0 ? 'Over' : 'Short'} value={s.cashDifference === 0 ? '✔' : rs(Math.abs(s.cashDifference))} />
+                  </>}
+                </div>
+                <div style={S.section}>
+                  <div style={S.secTitle}>📱 QR breakdown</div>
+                  <Row label="+ Sales by QR (incl. QR part of split and credit + QR bills)" value={rs(s.qrFromSales)} />
+                  <Row label="+ Credit repaid by QR" value={rs(s.qrFromCredit)} />
+                  <Row label="+ Exchanges (QR in, cash given out)" value={rs(s.exchangeTotal || 0)} />
+                  <Row bold label="= Expected QR" value={rs(s.expectedQR)} />
+                  {s.countedQR != null && <>
+                    <Row label="Counted at close" value={rs(s.countedQR)} />
+                    <Row bold label={s.qrDifference === 0 ? 'Matches' : s.qrDifference > 0 ? 'Over' : 'Short'} value={s.qrDifference === 0 ? '✔' : rs(Math.abs(s.qrDifference))} />
+                  </>}
+                  <div style={{ ...S.muted, marginTop: 6 }}>Inventory paid by QR isn't taken off here (you track that on the phone).</div>
                 </div>
                 <div style={S.section}>
                   <div style={S.secTitle}>Money out</div>
@@ -165,6 +191,14 @@ function AdminDaysView({ user, onBack }) {
                       </div>
                     ))}
                 </div>
+                {s.favorites?.length > 0 && (
+                  <div style={S.section}>
+                    <div style={S.secTitle}>⭐ Favorites</div>
+                    {s.favorites.map(f => (
+                      <Row key={f.id} label={`${f.name} · ${f.quantity.toLocaleString()}${f.unit ? ` ${f.unit}` : ''}`} value={rs(f.revenue)} />
+                    ))}
+                  </div>
+                )}
               </>
             )}
 

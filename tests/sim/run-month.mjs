@@ -114,18 +114,30 @@ check('Dec 31: December electricity is due', due?.month === '2026-12')
 end = await endDay(1000, 0)
 check('Dec 31: cannot close without electricity', !end.success && /electricity/.test(end.message || ''))
 check('electricity accepts decimals', (await post('/electricity', { month: '2026-12', units: 287.5, rate: 11.75, enteredBy: 'Sandhya' })).electricity?.amount === 3378)
+// No internet at this close, and the server is stopped before anyone resends
+const NO_NET = path.join(DATA, 'email-test-fail')
+fs.writeFileSync(NO_NET, 'no internet')
 end = await endDay(1000, 0)
 check('Dec 31 closes; electricity in Total Out', end.success && end.day.summary.electricity?.amount === 3378 && end.day.summary.totalOut === 730 + 3378, `out ${end.day?.summary.totalOut}`)
-check('December monthly email sent at the Dec 31 close', (JSON.parse(fs.readFileSync(path.join(DATA, 'settings.json'))).monthlyEmailsSent || []).includes('2026-12'))
+check('December monthly email queued at the Dec 31 close', (JSON.parse(fs.readFileSync(path.join(DATA, 'settings.json'))).monthlyEmailsSent || []).includes('2026-12'))
+const sendNow = await post('/emails/send', {})
+check('Dec 31: no internet, so day-end and monthly emails wait in the outbox', !sendNow.success && sendNow.pending.map(p => p.kind).sort().join() === 'day-end,monthly', JSON.stringify(sendNow.pending?.map(p => p.label)))
 await stop()
+fs.rmSync(NO_NET) // internet is back by morning
 
 // ── January: no repeat prompts or emails ──
 await start('2027-01-02T07:00:00')
+let left = null
+for (let i = 0; i < 30 && left?.length !== 0; i++) { left = (await get('/emails/pending')).pending; if (left.length) await new Promise(r => setTimeout(r, 100)) }
+check('Jan 2: the server sent Dec 31\'s emails by itself on start', left.length === 0, JSON.stringify(left))
 check('Jan 2: no electricity due', (await get('/electricity')).due === null)
 await post('/days/start', { userId: 2, userName: 'Sandhya', startingCash: 1000 })
 await endDay(1000, 0)
 const sent = JSON.parse(fs.readFileSync(path.join(DATA, 'settings.json'))).monthlyEmailsSent || []
 check('December email not sent twice', sent.filter(m => m === '2026-12').length === 1, JSON.stringify(sent))
+await new Promise(r => setTimeout(r, 300))
+const outbox = JSON.parse(fs.readFileSync(path.join(DATA, 'email_outbox.json'))).emails
+check('every email in the outbox was sent, December monthly only once', outbox.every(e => e.sentAt) && outbox.filter(e => e.kind === 'monthly' && e.key === '2026-12').length === 1, `${outbox.length} emails`)
 
 // ── December month table: every date, closed days cost 730, Dec 31 includes electricity ──
 const dec = await get('/months/2026-12')

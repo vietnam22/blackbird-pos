@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { resetData, readData, login, enterPin, startDay, openTable, addItem, payWith, passElectricityIfAsked, endDayViaApi, PIN } from './helpers.js'
+import { resetData, readData, login, enterPin, startDay, openTable, addItem, payWith, passElectricityIfAsked, endDayViaApi, PIN, confirmEmailSent } from './helpers.js'
 
 const api = 'http://localhost:3199/api'
 
@@ -27,6 +27,7 @@ test('close, reopen the same day, sell more, close again: the second close cover
   await page.getByRole('button', { name: /^Pay Now/ }).click()
   await payWith(page, '💵 Cash')
   await closeDay(page, PIN.sandhya, '1090')
+  await confirmEmailSent(page)
   await page.getByRole('button', { name: 'Close', exact: true }).click()
 
   // Same date: the button reopens today instead of starting a new day, no cash count
@@ -124,6 +125,7 @@ test('wages: shifts at close → My Hours; admin corrects; admin pays wages', as
   await page.getByRole('button', { name: 'Next' }).click()
   await page.getByPlaceholder('Enter PIN').fill(PIN.sandhya)
   await page.getByRole('button', { name: 'Confirm' }).click()
+  await confirmEmailSent(page)
   await page.getByRole('button', { name: 'Close', exact: true }).click()
 
   // Staff sees their own shifts and what they're owed (9h × 70 = 630)

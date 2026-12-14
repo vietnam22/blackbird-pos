@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 
-function LoginView({ onLogin, dayStatus }) {
+function LoginView({ onLogin, dayStatus, notice }) {
   const [pin, setPin] = useState('')
   // Admins log in with a password in a hidden field instead of the keypad, so nobody
   // watching can see it
@@ -81,6 +81,7 @@ function LoginView({ onLogin, dayStatus }) {
         <div style={styles.statusBadge(isDayActive)}>
           {isDayActive ? '🟢 Shop Open' : '🔴 Shop Closed'}
         </div>
+        {notice && <p style={styles.notice}>{notice}</p>}
 
         {adminMode ? (
           <div style={styles.adminBox}>
@@ -154,6 +155,7 @@ function LoginView({ onLogin, dayStatus }) {
 }
 
 const styles = {
+  notice: { color: '#fbbf24', fontSize: '13px', margin: '10px 0 0', textAlign: 'center' },
   adminBox: { display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '10px' },
   passwordInput: { width: '100%', padding: '14px', fontSize: '18px', borderRadius: '8px', border: '1px solid #555', background: '#333', color: '#fff', boxSizing: 'border-box' },
   loginButton: { padding: '14px', fontSize: '16px', fontWeight: 'bold', borderRadius: '8px', border: 'none', background: '#2d5a2d', color: '#fff', cursor: 'pointer' },

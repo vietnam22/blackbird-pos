@@ -479,6 +479,32 @@ export const api = {
     }
   },
 
+  // ============ TRACKING FAVORITES ============
+  getFavorites: async () => {
+    try {
+      const res = await fetch(`${API_URL}/favorites?_t=${Date.now()}`)
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to fetch favorites:', error)
+      return { groups: [] }
+    }
+  },
+
+  // Admin only: saves the whole list of favorite groups
+  saveFavorites: async (groups, editorId) => {
+    try {
+      const res = await fetch(`${API_URL}/favorites`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ groups, editorId }),
+      })
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to save favorites:', error)
+      return { success: false, message: 'Could not reach the server' }
+    }
+  },
+
   // ============ MENU CATEGORIES (admin) ============
   addMenuCategory: async (name, icon, editorId) => {
     try {
@@ -715,6 +741,34 @@ export const api = {
     } catch (error) {
       console.error('Failed to fetch all credit logs:', error)
       return { logs: [] }
+    }
+  },
+
+  // ============ EMAIL OUTBOX ============
+  // Day-end / monthly emails not sent yet: { pending: [{ id, kind, label, lastError, ... }] }
+  getPendingEmails: async () => {
+    try {
+      const res = await fetch(`${API_URL}/emails/pending?_t=${Date.now()}`)
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to fetch pending emails:', error)
+      return { pending: [] }
+    }
+  },
+
+  // Try to send them now. The server waits up to 20 seconds; this gives up a little later
+  // in case the server itself can't be reached. { success, pending }
+  sendPendingEmails: async () => {
+    const abort = new AbortController()
+    const timer = setTimeout(() => abort.abort(), 30_000)
+    try {
+      const res = await fetch(`${API_URL}/emails/send`, { method: 'POST', signal: abort.signal })
+      return await res.json()
+    } catch (error) {
+      console.error('Failed to send pending emails:', error)
+      return { success: false, pending: null, message: 'Could not reach the POS server' }
+    } finally {
+      clearTimeout(timer)
     }
   },
 

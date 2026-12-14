@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { api } from '../utils/api'
 import StaffHoursForm from './StaffHoursForm'
+import { EmailSendDialog } from './EmailStatus'
 import { staffForHours, shiftsMapFrom, entriesFrom, shiftsFormError } from '../utils/staffHours'
 
 // Start Day: count cash → PIN.
@@ -28,6 +29,8 @@ function DayManagement({ dayStatus, user, onStartDay, onEndDay, onClose, onVerif
   const [powerDue, setPowerDue] = useState(null) // { month, label }
   const [units, setUnits] = useState('')
   const [unitRate, setUnitRate] = useState('')
+  // Day-end email after the close: 'sending' (dialog up) | 'sent' | 'skipped'
+  const [emailStatus, setEmailStatus] = useState(null)
 
   const isActive = dayStatus?.currentDay != null
 
@@ -147,6 +150,7 @@ function DayManagement({ dayStatus, user, onStartDay, onEndDay, onClose, onVerif
         if (endResult.success) {
           // Show exactly what was saved and emailed
           setDaySummary(endResult.day.summary)
+          setEmailStatus('sending')
           setStep('done')
         } else {
           setError(endResult.message || 'Failed to end day')
@@ -215,15 +219,18 @@ function DayManagement({ dayStatus, user, onStartDay, onEndDay, onClose, onVerif
             <div style={styles.summaryBox}>
               <span style={styles.summaryLabel}>🧾 Total Sales</span>
               <span style={styles.summaryValue}>{rs(daySummary.totalSales)}</span>
+              <span style={{ display: 'block', color: '#888', fontSize: '12px', marginTop: '2px' }}>{daySummary.billCount} {daySummary.billCount === 1 ? 'bill' : 'bills'}</span>
             </div>
             <div style={styles.summaryBox}>
               <span style={styles.summaryLabel}>📦 Inventory Spent</span>
               <span style={{ ...styles.summaryValue, color: '#f87171' }}>{rs(daySummary.inventoryTotal)}</span>
             </div>
           </div>
-          <p style={styles.emailNote}>📧 Summary email sent</p>
+          {emailStatus === 'sent' && <p style={styles.emailNote}>📧 Summary email sent</p>}
+          {emailStatus === 'skipped' && <p style={{ ...styles.emailNote, color: '#f87171' }}>📧 Email not sent yet. It will go out by itself when the internet is back.</p>}
           <button onClick={onClose} style={styles.closeButton}>Close</button>
         </div>
+        {emailStatus === 'sending' && <EmailSendDialog onDone={setEmailStatus} />}
       </div>
     )
   }

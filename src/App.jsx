@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { api } from './utils/api'
 import { tabDue, prepaidTotal, splitBill } from '../server/tabs.js'
 import LoginView from './components/LoginView'
@@ -26,6 +26,43 @@ function App() {
   // Split ("sub") bill being paid: { itemIds, extra }. null = paying the whole table.
   const [splitPlan, setSplitPlan] = useState(null)
   const [loginSecret, setLoginSecret] = useState(null)
+
+  // ── Admin auto-logout ──
+  // An admin who forgets to log out is logged out after 10 minutes with no taps, clicks,
+  // keys or scrolling. Any activity resets it, so working in Admin never gets cut off.
+  // A bar warns during the last minute. Uses the real clock, so a sleeping laptop counts.
+  // Staff are never logged out automatically.
+  const ADMIN_IDLE_MS = 10 * 60 * 1000
+  const IDLE_WARNING_MS = 60 * 1000
+  const lastActivityRef = useRef(0) // set when an admin logs in
+  const [idleLeftMs, setIdleLeftMs] = useState(null) // set only during the warning minute
+  const [loggedOutForIdle, setLoggedOutForIdle] = useState(false)
+  useEffect(() => {
+    if (user?.role !== 'admin') return
+    lastActivityRef.current = Date.now()
+    const bump = () => { lastActivityRef.current = Date.now() }
+    const events = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']
+    events.forEach(e => window.addEventListener(e, bump, { passive: true }))
+    const timer = setInterval(() => {
+      const left = ADMIN_IDLE_MS - (Date.now() - lastActivityRef.current)
+      if (left <= 0) {
+        setUser(null)
+        setCurrentView('floor')
+        setSelectedTable(null)
+        setSplitPlan(null)
+        setShowDayManagement(false)
+        setIdleLeftMs(null)
+        setLoggedOutForIdle(true)
+      } else {
+        setIdleLeftMs(left <= IDLE_WARNING_MS ? left : null)
+      }
+    }, 1000)
+    return () => {
+      events.forEach(e => window.removeEventListener(e, bump))
+      clearInterval(timer)
+      setIdleLeftMs(null)
+    }
+  }, [user?.id, user?.role, ADMIN_IDLE_MS, IDLE_WARNING_MS])
 
   const loadDayStatus = useCallback(async () => {
     console.log('[App] Loading day status...')
@@ -72,6 +109,7 @@ function App() {
   const handleLogin = async (secret) => {
     const result = await api.login(secret)
     if (result.success && result.user) {
+      setLoggedOutForIdle(false)
       // An admin still on a PIN must set a password next; their PIN proves who they are
       setLoginSecret(result.user.mustSetPassword ? secret : null)
       setUser(result.user)
@@ -207,7 +245,7 @@ function App() {
   }
 
   if (!user) {
-    return <LoginView onLogin={handleLogin} dayStatus={dayStatus} />
+    return <LoginView onLogin={handleLogin} dayStatus={dayStatus} notice={loggedOutForIdle ? 'Admin was logged out after 10 minutes of no activity.' : null} />
   }
 
   if (user.mustSetPassword) {
@@ -220,6 +258,13 @@ function App() {
       />
     )
   }
+
+  const idleWarning = idleLeftMs != null && (
+    <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 3000, background: '#5a4a2d', color: '#fff', padding: '12px 16px', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 16, flexWrap: 'wrap', paddingBottom: 'calc(12px + env(safe-area-inset-bottom, 0px))' }}>
+      <span>⏱️ No activity: logging out of admin in {Math.ceil(idleLeftMs / 1000)}s</span>
+      <button onClick={() => { lastActivityRef.current = Date.now(); setIdleLeftMs(null) }} style={{ background: '#2d5a2d', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 16px', fontWeight: 'bold', cursor: 'pointer' }}>Stay logged in</button>
+    </div>
+  )
 
   const dayManagementModal = showDayManagement && (
     <DayManagement
@@ -238,6 +283,7 @@ function App() {
       <>
         <ExchangeView user={user} onBack={() => setCurrentView('floor')} dayActive={!!dayStatus?.currentDay} />
         {dayManagementModal}
+        {idleWarning}
       </>
     )
   }
@@ -247,6 +293,7 @@ function App() {
       <>
         <InventoryView user={user} onBack={() => setCurrentView('floor')} />
         {dayManagementModal}
+        {idleWarning}
       </>
     )
   }
@@ -256,6 +303,7 @@ function App() {
       <>
         <CreditorView user={user} onBack={() => setCurrentView('floor')} />
         {dayManagementModal}
+        {idleWarning}
       </>
     )
   }
@@ -265,6 +313,7 @@ function App() {
       <>
         <StaffView user={user} onBack={() => setCurrentView('floor')} />
         {dayManagementModal}
+        {idleWarning}
       </>
     )
   }
@@ -277,6 +326,7 @@ function App() {
           onBack={() => setCurrentView('floor')}
         />
         {dayManagementModal}
+        {idleWarning}
       </>
     )
   }
@@ -287,6 +337,7 @@ function App() {
       <>
         <SalesView onBack={handleBack} />
         {dayManagementModal}
+        {idleWarning}
       </>
     )
   }
@@ -317,6 +368,7 @@ function App() {
           user={user}
         />
         {dayManagementModal}
+        {idleWarning}
       </>
     )
   }
@@ -337,6 +389,7 @@ function App() {
         onSplitPay={handleSplitPay}
       />
       {dayManagementModal}
+        {idleWarning}
     </>
   )
 }
@@ -359,6 +412,7 @@ function App() {
         dayStatus={dayStatus}
       />
       {dayManagementModal}
+        {idleWarning}
     </>
   )
 }
