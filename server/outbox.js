@@ -7,6 +7,7 @@
 // taps "Resend email" (the close dialog or the home screen's red bar).
 //
 // File: { emails: [{ id, kind: 'day-end' | 'monthly', key, label, subject, html,
+//   attachments: [{ filename, file (path inside the data folder) }],
 //   createdAt, attempts, lastAttemptAt, lastError, sentAt }] }
 // A sent email keeps its record but drops its html, so the file stays small.
 import { readJSON, writeJSON } from './storage.js'
@@ -30,10 +31,10 @@ export const pendingEmails = () => read().emails.filter(e => !e.sentAt).map(publ
 
 // Save a built email for sending. A day closed again (reopened) replaces its earlier,
 // still-unsent email, which the new one covers.
-export const queueEmail = ({ kind, key, label, subject, html }) => {
+export const queueEmail = ({ kind, key, label, subject, html, attachments = [] }) => {
   const data = read()
   data.emails = data.emails.filter(e => e.sentAt || !(e.kind === kind && String(e.key) === String(key)))
-  const entry = { id: `${kind}-${key}-${Date.now()}`, kind, key, label, subject, html, createdAt: new Date().toISOString(), attempts: 0, lastAttemptAt: null, lastError: null, sentAt: null }
+  const entry = { id: `${kind}-${key}-${Date.now()}`, kind, key, label, subject, html, attachments, createdAt: new Date().toISOString(), attempts: 0, lastAttemptAt: null, lastError: null, sentAt: null }
   data.emails.push(entry)
   writeJSON(FILE, data)
   return entry.id
@@ -50,8 +51,8 @@ const update = (id, change) => {
 const attempt = (entry) => {
   if (inFlight.has(entry.id)) return inFlight.get(entry.id)
   const p = deliverEmail(entry)
-    .then(() => {
-      update(entry.id, e => { e.sentAt = new Date().toISOString(); e.attempts += 1; e.lastAttemptAt = e.sentAt; e.lastError = null; delete e.html })
+    .then((result) => {
+      update(entry.id, e => { e.sentAt = new Date().toISOString(); e.attempts += 1; e.lastAttemptAt = e.sentAt; e.lastError = null; e.attached = result?.attached || []; delete e.html })
       console.log(`[email] sent: ${entry.subject}`)
       return true
     })

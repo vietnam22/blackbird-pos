@@ -56,6 +56,7 @@ server/
   shifts.js         shift rules (half-hour times, no overlaps, hours from shifts); also imported by src/utils/staffHours.js
   emailService.js   nodemailer (Gmail): builds the day-end and monthly emails, sends the day-start one
   outbox.js         day-end/monthly email outbox: saved, sent, retried until Gmail accepts it
+  backup.js         daily backup zip of the data folder (hand-written zip via zlib), attached to the day-end email
   emailConfig.js    sender address, app password, fallback recipients, shop name
   data/*.json       the database (NOT in git; created from seed/ on first start)
   seed/*.json       starting data for a new install
@@ -138,6 +139,7 @@ src/
       - `PendingEmailsBar` on the home screen (`GET /api/emails/pending`) shows a red "Not sent yet" bar with Resend until everything is sent.
       - `settings.monthlyEmailsSent` means queued in the outbox.
       - Test mode: with `DISABLE_EMAIL=1` sending counts as sent, unless `<data>/email-test-fail` exists (fails like no internet; content `slow` hangs 25 s first). `setInternet()` in `tests/e2e/helpers.js`; covered by `tests/e2e/day-end-email.spec.js` and the month simulation (unsent on Dec 31, sent by itself at the next start).
+    - **Daily backup** ([server/backup.js](server/backup.js)): each close writes `<data>/backups/backup-<shop date>.zip` (every `*.json` except `email_outbox.json`; the newest 30 are kept; a reclose replaces that date's zip). It's attached to the day-end email (outbox `attachments: [{ filename, file }]`, the sent entry records `attached`), and the email says so. Restore: `node scripts/restore-backup.mjs <zip> [--to dir]` (refuses while the POS is running, copies current data to `before-restore-<time>/` first). See DEPLOY.md.
     - With `DISABLE_EMAIL=1`, the day-end email is also saved in full to `<data>/outbox/day-end-<dayId>.json`.
     - `tests/e2e/email-matches-history.spec.js` compares that saved email against history, figure by figure.
     - Corrections made after the close (shifts, inventory or exchange undo) update history, but don't resend the email.

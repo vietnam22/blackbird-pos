@@ -4,6 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { sendDayStartEmail, buildDayEndEmail, buildMonthlyEmail } from './emailService.js'
+import { writeBackup } from './backup.js'
 import { initOutbox, queueEmail, pendingEmails, sendPending, startAutoRetry } from './outbox.js'
 import { readJSON, writeJSON } from './storage.js'
 import { shiftsError, shiftsHours, sortShifts } from './shifts.js'
@@ -750,9 +751,17 @@ app.post('/api/days/end', (req, res) => {
   const settings = readSettings()
   const ym = localDate(endedDay.startedAt, settings.utcOffsetMinutes).slice(0, 7)
   const dayLabel = new Date(`${localDate(endedDay.startedAt, settings.utcOffsetMinutes)}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+  // Daily backup: a zip of all the shop's data, attached to the day-end email
+  let backup = null
   try {
-    const email = buildDayEndEmail({ ...summary, endedBy: endedDay.endedBy, endedAt: endedDay.endedAt, date: endedDay.startedAt, monthToDate: computeMonth(ym), earlierCloses: endedDay.closes || [], creditOutstanding: creditOutstandingNow() })
-    queueEmail({ kind: 'day-end', key: endedDay.id, label: `Day-end summary for ${dayLabel}`, ...email })
+    backup = writeBackup(DATA_DIR, localDate(endedDay.startedAt, settings.utcOffsetMinutes))
+  } catch (err) {
+    console.error('Could not make the daily backup:', err)
+  }
+  try {
+    const email = buildDayEndEmail({ ...summary, endedBy: endedDay.endedBy, endedAt: endedDay.endedAt, date: endedDay.startedAt, monthToDate: computeMonth(ym), earlierCloses: endedDay.closes || [], creditOutstanding: creditOutstandingNow(), backup })
+    const attachments = backup ? [{ filename: backup.filename, file: path.relative(DATA_DIR, backup.path) }] : []
+    queueEmail({ kind: 'day-end', key: endedDay.id, label: `Day-end summary for ${dayLabel}`, ...email, attachments })
   } catch (err) {
     console.error('Could not build the day-end email:', err)
   }

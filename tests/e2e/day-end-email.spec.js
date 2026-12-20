@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test'
+import fs from 'fs'
+import path from 'path'
+import { readZip } from '../../server/backup.js'
 import { resetData, readData, login, startDay, PIN, passElectricityIfAsked, confirmEmailSent, setInternet, shot } from './helpers.js'
 
 // The day-end email is mandatory: after End Day a dialog waits for it to be sent.
@@ -130,4 +133,28 @@ test('hanging connection: "Still trying…" after 10 s, gives up at 20 s', async
   const waited = (Date.now() - started) / 1000
   expect(waited).toBeGreaterThan(17)
   expect(waited).toBeLessThan(25)
+})
+
+test('daily backup: a zip of all the data is attached to the day-end email', async ({ page }) => {
+  await login(page, PIN.sandhya)
+  await startDay(page, PIN.sandhya)
+  await closeDay(page, PIN.sandhya)
+  await confirmEmailSent(page)
+
+  const [email] = dayEndEmails()
+  const date = new Date(Date.parse(readData('days.json').history[0].startedAt) + 345 * 60000).toISOString().slice(0, 10)
+  expect(email.attached).toEqual([`backup-${date}.zip`])
+  const zipFile = path.resolve(`tests/e2e/.data/backups/backup-${date}.zip`)
+  const files = readZip(fs.readFileSync(zipFile))
+  const names = files.map(f => f.name)
+  for (const n of ['bills.json', 'days.json', 'users.json', 'menu.json', 'settings.json', 'creditors.json']) expect(names).toContain(n)
+  expect(names).not.toContain('email_outbox.json')
+  expect(names.some(n => n.endsWith('.bak'))).toBe(false)
+  // The backup holds the day just closed
+  const days = JSON.parse(files.find(f => f.name === 'days.json').data)
+  expect(days.history).toHaveLength(1)
+  expect(days.history[0].summary.countedCash).toBe(1000)
+  // And the email says so
+  const saved = JSON.parse(fs.readFileSync(path.resolve(`tests/e2e/.data/outbox/day-end-${days.history[0].id}.json`), 'utf8'))
+  expect(saved.html).toContain(`Backup attached:</strong> backup-${date}.zip`)
 })

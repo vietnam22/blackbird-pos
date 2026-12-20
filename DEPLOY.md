@@ -37,4 +37,16 @@ npm start
 ## Good to know
 - **Power cut:** everything up to the cut is saved. Run `npm start` again and carry on. The open day continues; if it was closed by mistake, **Reopen Today** picks it back up.
 - **Last day of the month:** the close asks for the electricity units used and the price per unit.
-- **Backups:** copy the `server/data/` folder somewhere safe now and then, for example to a USB stick weekly.
+- **Backups:** every day-end email has a zip of all the shop's data attached (`backup-YYYY-MM-DD.zip`). Keep those emails. The last 30 are also kept on the laptop in `server/data/backups/`, but that's the same disk, so the emails are the real backup.
+
+## Getting the data back from a backup
+If the laptop dies or the data is lost: set up the POS as in **First time**, then
+1. Download the newest `backup-….zip` from the day-end emails.
+2. Stop the POS if it's running (Ctrl+C in its window).
+3. In the `blackbird-pos` folder run:
+   ```bash
+   node scripts/restore-backup.mjs ~/Downloads/backup-2026-12-20.zip
+   ```
+4. Start the POS again. Everything up to that close is back: bills, days, staff and PINs, creditors, menu and settings.
+
+The data that was there before is copied to `server/data/before-restore-<time>/` first, so a restore can be undone.

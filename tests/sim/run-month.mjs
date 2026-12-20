@@ -139,6 +139,16 @@ await new Promise(r => setTimeout(r, 300))
 const outbox = JSON.parse(fs.readFileSync(path.join(DATA, 'email_outbox.json'))).emails
 check('every email in the outbox was sent, December monthly only once', outbox.every(e => e.sentAt) && outbox.filter(e => e.kind === 'monthly' && e.key === '2026-12').length === 1, `${outbox.length} emails`)
 
+// ── Daily backups: one zip per closed date, and the latest restores to the same data ──
+const zips = fs.readdirSync(path.join(DATA, 'backups')).filter(f => f.endsWith('.zip'))
+check('a backup zip for every closed date', zips.includes('backup-2026-12-01.zip') && zips.includes('backup-2026-12-31.zip') && zips.includes('backup-2027-01-02.zip'), zips.join(' '))
+const restored = path.join(SIM, '.restored')
+fs.rmSync(restored, { recursive: true, force: true })
+execSync(`node scripts/restore-backup.mjs ${path.join(DATA, 'backups', 'backup-2027-01-02.zip')} --to ${restored}`, { cwd: ROOT, stdio: 'pipe' })
+check('restoring the last backup gives back the same days and bills', ['days.json', 'bills.json', 'creditors.json'].every(f =>
+  fs.readFileSync(path.join(restored, f), 'utf8') === fs.readFileSync(path.join(DATA, f), 'utf8')))
+fs.rmSync(restored, { recursive: true, force: true })
+
 // ── December month table: every date, closed days cost 730, Dec 31 includes electricity ──
 const dec = await get('/months/2026-12')
 check('December has 31 rows (Dec 1 – Dec 31)', dec.rows.length === 31 && dec.rows[0].date === '2026-12-01')
