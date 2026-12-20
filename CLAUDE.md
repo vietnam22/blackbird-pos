@@ -165,7 +165,7 @@ src/
 - **⭐ Tracking Favorites** (`favorites.json`, `GET`/`PUT /api/favorites`, Settings → Tracking Favorites): admin-made groups of menu items with a unit, e.g. Cigarettes (pcs) or Coffee (cups). Each item sold counts as 1 unit of its group.
   - `favoritesSummary` in `summary.js` adds `summary.favorites` (`[{ name, unit, quantity, revenue }]`) to every day. It's saved in the snapshot, so later changes to the groups don't rewrite closed days.
   - Shown under "Sales by category", inside Money In in the day-end email and in history. Items are matched by menu item name.
-- **Cash and QR breakdowns** (Admin → History → Daily Summary, not in the email): opening cash + cash sales + cash credit repayments − cash inventory − exchanges = expected cash; QR sales + QR credit repayments + exchanges = expected QR. Each is followed by what was counted and the difference, all read from the saved summary.
+- **Cash and QR breakdowns** (Admin → History → Daily Summary, and the email's Day Close Summary): opening cash + cash sales + cash credit repayments − cash inventory − exchanges = expected cash; QR sales + QR credit repayments + exchanges = expected QR. Each is followed by what was counted and the difference, all read from the saved summary.
 - **Expected drawer amounts:** expected cash = starting cash + cash sales + cash credit repayments − inventory paid in cash − exchanges. Expected QR = QR sales + QR credit repayments + exchanges. QR inventory is *not* subtracted, because the owner tracks QR spending on the phone. It still counts as an expense in profit.
 - **Split ("sub") bills** ([server/tabs.js](server/tabs.js), shared with the screens):
   - Each tab item has a `uid`. A sub bill is `POST /api/bills` with `split: { itemIds, extra }`.

@@ -219,6 +219,12 @@ export const buildDayEndEmail = (summary) => {
     countedQR = null,
     cashDifference = null,
     qrDifference = null,
+    startingCash = 0,
+    cashFromSales = 0,
+    cashFromCredit = 0,
+    inventoryCash = 0,
+    qrFromSales = 0,
+    qrFromCredit = 0,
   } = summary
 
 
@@ -408,20 +414,36 @@ export const buildDayEndEmail = (summary) => {
               <div style="display: flex; justify-content: space-between; padding: 4px 0; font-weight: bold; color: ${d === 0 ? '#4ade80' : d > 0 ? '#fbbf24' : '#f87171'};">
                 <span>${d === 0 ? 'Matches' : d > 0 ? 'Over' : 'Short'}</span><span>${d === 0 ? '✔' : `Rs. ${Math.abs(d).toLocaleString()}`}</span>
               </div>`
-          const block = (label, expected, counted, d) => `
+          // How the expected figure was reached, line by line (same lines as Admin → History)
+          const line = (label, n, { bold = false, muted = false } = {}) => `
+              <div style="display: flex; justify-content: space-between; gap: 10px; padding: 4px 0;${bold ? ' font-weight: bold; border-top: 1px solid #555; margin-top: 4px; padding-top: 8px;' : ''}${muted ? ' color: #aaa;' : ''}"><span>${label}</span><span style="white-space: nowrap;">Rs. ${(n || 0).toLocaleString()}</span></div>`
+          const block = (label, steps, expectedLabel, expected, counted, d, note = '') => `
             <div style="background: #333; border-radius: 8px; padding: 12px 15px; margin-bottom: 10px;">
               <div style="color: #aaa; font-size: 13px; margin-bottom: 6px;">${label}</div>
-              <div style="display: flex; justify-content: space-between; padding: 4px 0;"><span>Expected</span><span>Rs. ${(expected || 0).toLocaleString()}</span></div>
+              ${steps.map(([l, n]) => line(l, n, { muted: true })).join('')}
+              ${line(`= ${expectedLabel}`, expected, { bold: true })}
               <div style="display: flex; justify-content: space-between; padding: 4px 0;"><span>Counted</span><span style="font-weight: bold;">${counted == null ? '—' : `Rs. ${counted.toLocaleString()}`}</span></div>
               ${diffRow(d)}
+              ${note ? `<div style="color: #888; font-size: 11px; margin-top: 6px;">${note}</div>` : ''}
             </div>`
+          const cashSteps = [
+            ['Opening cash', startingCash],
+            ['+ Sales in cash (incl. cash part of split and credit + cash bills)', cashFromSales],
+            ['+ Credit repaid in cash', cashFromCredit],
+            ['− Inventory bought with cash', inventoryCash],
+            ['− Exchanges (QR in, cash given out)', exchangeTotal],
+          ]
+          const qrSteps = [
+            ['+ Sales by QR (incl. QR part of split and credit + QR bills)', qrFromSales],
+            ['+ Credit repaid by QR', qrFromCredit],
+            ['+ Exchanges (QR in, cash given out)', exchangeTotal],
+          ]
           return `
         <div style="background: #2a2a2a; border-radius: 8px; overflow: hidden; margin-bottom: 15px;">
           <div style="background: #2d3d2d; padding: 10px 15px;"><strong>✅ DAY CLOSE SUMMARY</strong></div>
           <div style="padding: 15px;">
-            ${block('💵 Cash in counter', expectedCash, countedCash, cashDifference)}
-            ${block('📱 QR received', expectedQR, countedQR, qrDifference)}
-            ${exchangeTotal > 0 ? `<p style="color: #aaa; font-size: 13px; margin: 0 0 10px 0;">💱 Includes Rs. ${exchangeTotal.toLocaleString()} exchanged (customers paid QR and took cash)</p>` : ''}
+            ${block('💵 Cash in counter', cashSteps, 'Expected cash', expectedCash, countedCash, cashDifference)}
+            ${block('📱 QR received', qrSteps, 'Expected QR', expectedQR, countedQR, qrDifference, "Inventory paid by QR isn't taken off here (you track that on the phone).")}
             <table width="100%" cellpadding="0" cellspacing="8"><tr>
               <td style="background: #333; padding: 12px; border-radius: 8px; text-align: center; width: 50%;">
                 <p style="margin: 0; color: #888; font-size: 12px;">🧾 Total Sales</p>

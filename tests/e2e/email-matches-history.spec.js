@@ -77,6 +77,19 @@ test('the day-end email and history show the same figures', async ({ page, reque
   expect(history.billCount).toBe(4)
   expect(email.html.split(`${history.billCount} bills`).length - 1).toBe(3)
   expect(email.html).toContain(rs(Math.abs(history.cashDifference)))
+  // The email shows how expected cash and QR were reached, line by line
+  const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const emailLine = (label, amount) =>
+    expect(email.html, `email line "${label}"`).toMatch(new RegExp(`<span>${esc(label)}[^<]*</span><span[^>]*>${esc(rs(amount))}</span>`))
+  for (const [label, amount] of [['Opening cash', 2000], ['+ Sales in cash', 620], ['+ Credit repaid in cash', 0],
+                                 ['− Inventory bought with cash', 480], ['− Exchanges', 300], ['= Expected cash', 1840],
+                                 ['+ Sales by QR', 370], ['+ Credit repaid by QR', 50], ['+ Exchanges', 300], ['= Expected QR', 720]]) {
+    emailLine(label, amount)
+  }
+  const emailPage = await page.context().newPage()
+  await emailPage.setContent(email.html)
+  await shot(emailPage, '24-email-cash-breakdown')
+  await emailPage.close()
 
   // 3. And the figures are what this day actually was
   expect(history.totalSales).toBe(440 + 200 + 270 + 230)
