@@ -941,7 +941,7 @@ app.get('/api/summary', (req, res) => {
     const live = computeDay(day)
     // A closed day shows its saved snapshot; the bill list is still read live
     const summary = day.summary || live.summary
-    return res.json({ success: true, day, summary, bills: live.bills, outstanding, isSnapshot: !!day.summary })
+    return res.json({ success: true, day, summary, bills: live.bills, trail: live.trail, outstanding, isSnapshot: !!day.summary })
   }
 
   const bounds = periodBounds(period || 'today', readSettings().utcOffsetMinutes)

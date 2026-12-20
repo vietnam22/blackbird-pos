@@ -72,6 +72,61 @@ export const soldByCategory = (soldItems, categories = []) => {
   return [...groups.values()].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
 }
 
+// How much of one bill was paid in cash, by QR, and put on credit
+export const billParts = (b) => {
+  const total = b.total || 0
+  if (b.paymentMode === 'cash') return { cash: total, qr: 0, credit: 0 }
+  if (b.paymentMode === 'qr') return { cash: 0, qr: total, credit: 0 }
+  if (b.paymentMode === 'cash_qr') return { cash: b.cashAmount || 0, qr: b.qrAmount || 0, credit: 0 }
+  if (b.paymentMode === 'credit') return { cash: 0, qr: 0, credit: total }
+  if (b.paymentMode === 'partial' && b.partialPayment) {
+    const pp = b.partialPayment
+    // cashAmount/qrAmount since "Credit + Cash/QR"; older bills had one paidMethod
+    return {
+      cash: pp.cashAmount ?? (pp.paidMethod === 'cash' ? pp.paidAmount || 0 : 0),
+      qr: pp.qrAmount ?? (pp.paidMethod === 'cash' ? 0 : pp.paidAmount || 0),
+      credit: pp.creditAmount || 0,
+    }
+  }
+  return { cash: 0, qr: 0, credit: 0 }
+}
+
+// Every movement behind the day's expected cash and expected QR, one line each, in time
+// order (Admin → History → Bills, Cash / QR views). Each list adds up to the expected
+// figure, so the owner can check QR payments one by one against the phone.
+// Line: { at, kind: 'opening'|'bill'|'credit'|'inventory'|'exchange', amount (signed),
+//   label, by, billId?, partOf? (the bill's total when only part was paid this way) }
+const moneyTrail = ({ day, bills, creditPayments, inventoryEntries, exchanges }) => {
+  const cash = [{ at: day.startedAt, kind: 'opening', amount: day.startingCash || 0, label: 'Opening cash', by: day.startedBy?.userName || null }]
+  const qr = []
+  for (const b of bills) {
+    const part = billParts(b)
+    const label = `${b.table}${b.customerName ? `, ${b.customerName}` : ''}`
+    const base = { at: b.timestamp, kind: 'bill', label, by: b.createdBy || null, billId: b.id }
+    if (part.cash) cash.push({ ...base, amount: part.cash, ...(part.cash !== b.total ? { partOf: b.total } : {}) })
+    if (part.qr) qr.push({ ...base, amount: part.qr, ...(part.qr !== b.total ? { partOf: b.total } : {}) })
+  }
+  // One repayment can be spread over several bills: show it once
+  const repayments = new Map()
+  for (const p of creditPayments) {
+    const key = p.paymentId ?? `${p.billId}-${p.paidAt}`
+    const r = repayments.get(key) || { at: p.paidAt, kind: 'credit', method: p.method, amount: 0, label: `Credit repaid · ${p.creditName || 'creditor'}`, by: p.recordedBy || null }
+    r.amount += p.amount || 0
+    repayments.set(key, r)
+  }
+  for (const { method, ...r } of repayments.values()) (method === 'cash' ? cash : qr).push(r)
+  for (const e of inventoryEntries) {
+    if (e.paidVia !== 'qr') cash.push({ at: e.addedAt || e.timestamp, kind: 'inventory', amount: -(e.totalPrice || 0), label: `Inventory · ${e.item}${e.quantity ? ` ×${e.quantity}${e.unit ? ` ${e.unit}` : ''}` : ''}`, by: e.addedBy || null })
+  }
+  for (const x of exchanges) {
+    const line = { at: x.at, kind: 'exchange', label: `Exchange${x.note ? ` · ${x.note}` : ''}`, by: x.recordedBy || null }
+    cash.push({ ...line, amount: -(x.amount || 0) })
+    qr.push({ ...line, amount: x.amount || 0 })
+  }
+  const byTime = (a, b) => new Date(a.at) - new Date(b.at)
+  return { cash: cash.sort(byTime), qr: qr.sort(byTime) }
+}
+
 const calculate = ({ bills, creditPayments, inventoryEntries }) => {
   const byMode = Object.fromEntries(MODES.map(m => [m, { count: 0, total: 0 }]))
   let cashFromSales = 0, qrFromSales = 0, creditGiven = 0
@@ -79,17 +134,10 @@ const calculate = ({ bills, creditPayments, inventoryEntries }) => {
   for (const b of bills) {
     const total = b.total || 0
     if (byMode[b.paymentMode]) { byMode[b.paymentMode].count++; byMode[b.paymentMode].total += total }
-    if (b.paymentMode === 'cash') cashFromSales += total
-    else if (b.paymentMode === 'qr') qrFromSales += total
-    else if (b.paymentMode === 'cash_qr') { cashFromSales += b.cashAmount || 0; qrFromSales += b.qrAmount || 0 }
-    else if (b.paymentMode === 'credit') creditGiven += total
-    else if (b.paymentMode === 'partial' && b.partialPayment) {
-      const pp = b.partialPayment
-      // cashAmount/qrAmount since "Credit + Cash/QR"; older bills had one paidMethod
-      cashFromSales += pp.cashAmount ?? (pp.paidMethod === 'cash' ? pp.paidAmount || 0 : 0)
-      qrFromSales += pp.qrAmount ?? (pp.paidMethod === 'cash' ? 0 : pp.paidAmount || 0)
-      creditGiven += b.partialPayment.creditAmount || 0
-    }
+    const part = billParts(b)
+    cashFromSales += part.cash
+    qrFromSales += part.qr
+    creditGiven += part.credit
   }
 
   let cashFromCredit = 0, qrFromCredit = 0
@@ -131,7 +179,7 @@ const calculate = ({ bills, creditPayments, inventoryEntries }) => {
 }
 
 const allCreditPayments = (bills) =>
-  bills.flatMap(b => (b.creditPayments || []).map(p => ({ ...p, billId: b.id })))
+  bills.flatMap(b => (b.creditPayments || []).map(p => ({ ...p, billId: b.id, creditName: b.creditName })))
 
 // An admin undid an inventory entry on a day that's already closed: take it out of
 // that day's saved summary (expenses, expected cash/QR and the count difference).
@@ -215,7 +263,8 @@ export const daySummary = (day, { bills, inventory, settings, exchanges = [] }) 
     fixedCosts: settings.fixedCosts || null,
     electricity: settings.electricity || null,
   }, day.wages)
-  return { summary, bills: dayBills }
+  const trail = moneyTrail({ day, bills: dayBills, creditPayments, inventoryEntries, exchanges: dayExchanges })
+  return { summary, bills: dayBills, trail }
 }
 
 // Shop-local calendar periods ('week' = last 7 days including today, 'month' = 30, 'all').

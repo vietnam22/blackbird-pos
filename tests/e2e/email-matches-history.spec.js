@@ -122,6 +122,29 @@ test('the day-end email and history show the same figures', async ({ page, reque
   }
   await expect(qr).toContainText('Matches')
   await shot(page, '23-cash-breakdown')
+
+  // Bills → QR / Cash: every line behind the expected figures, adding up to them
+  const trail = (await (await request.get(`${api}/summary?dayId=${day.id}`)).json()).trail
+  expect(trail.qr.reduce((t, l) => t + l.amount, 0)).toBe(history.expectedQR)
+  expect(trail.cash.reduce((t, l) => t + l.amount, 0)).toBe(history.expectedCash)
+  expect(trail.qr.map(l => l.kind).sort()).toEqual(['bill', 'bill', 'credit', 'exchange'])
+  await page.getByRole('button', { name: /^🧾 Bills/ }).click()
+  await page.getByRole('button', { name: /^📱 QR \(4\)/ }).click()
+  await expect(page.getByText('Credit repaid · Hari')).toBeVisible()
+  await expect(page.getByText(/part of a Rs\. \d+ bill/).first()).toBeVisible() // split / credit + QR bills
+  await expect(page.getByText('These lines add up to')).toHaveCount(0)
+  const lines = page.locator('button[aria-pressed]')
+  await expect(lines).toHaveCount(4)
+  await lines.nth(0).click()
+  await expect(lines.nth(0)).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('1 of 4')).toBeVisible()
+  await shot(page, '25-qr-one-by-one')
+  await page.getByRole('button', { name: /^💵 Cash \(/ }).click()
+  await expect(page.getByText('Opening cash')).toBeVisible()
+  await expect(page.getByText(/^Inventory · Milk/)).toBeVisible()
+  await expect(page.getByText('These lines add up to')).toHaveCount(0)
+  await page.getByRole('button', { name: /^All bills/ }).click()
+  await expect(page.getByText('Table 4').first()).toBeVisible()
   const months = (await (await request.get(`${api}/months`)).json()).months
   const month = await (await request.get(`${api}/months/${months.at(-1)}`)).json()
   expect(month.rows.find(r => r.opened).totalOut).toBe(history.totalOut)

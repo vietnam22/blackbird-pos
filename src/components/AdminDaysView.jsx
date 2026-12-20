@@ -35,6 +35,9 @@ function AdminDaysView({ user, onBack }) {
   const [shifts, setShifts] = useState({})
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
+  // Bills tab: every bill, or the cash / QR lines that make up the expected figures
+  const [billsView, setBillsView] = useState('all')
+  const [ticked, setTicked] = useState(() => new Set()) // lines the admin has checked off (screen only)
 
   const fetchDays = async () => {
     const [status, u] = await Promise.all([api.getDayStatus(), api.getUsers()])
@@ -61,6 +64,7 @@ function AdminDaysView({ user, onBack }) {
     if (!keepTab) setTab('summary')
     setMessage('')
     setDetail(null)
+    setTicked(new Set())
     const res = await api.getSummary({ dayId: day.id })
     setDetail(res)
     setShifts(shiftsMapFrom(res.day?.wages))
@@ -202,7 +206,59 @@ function AdminDaysView({ user, onBack }) {
               </>
             )}
 
-            {tab === 'bills' && (
+            {tab === 'bills' && detail.trail && (
+              <div style={S.viewRow}>
+                {[['all', `All bills (${detail.bills.length})`], ['cash', `💵 Cash (${detail.trail.cash.length})`], ['qr', `📱 QR (${detail.trail.qr.length})`]].map(([id, label]) => (
+                  <button key={id} onClick={() => setBillsView(id)} style={{ ...S.viewBtn, ...(billsView === id ? S.viewOn : {}) }}>{label}</button>
+                ))}
+              </div>
+            )}
+
+            {tab === 'bills' && billsView !== 'all' && detail.trail && (() => {
+              const isCash = billsView === 'cash'
+              const lines = detail.trail[billsView]
+              const sum = lines.reduce((t, l) => t + l.amount, 0)
+              const expected = isCash ? s.expectedCash : s.expectedQR
+              const counted = isCash ? s.countedCash : s.countedQR
+              const diff = isCash ? s.cashDifference : s.qrDifference
+              const key = (l, i) => `${billsView}-${i}-${l.at}`
+              const toggle = (k) => setTicked(t => { const n = new Set(t); if (n.has(k)) n.delete(k); else n.add(k); return n })
+              const tickedCount = lines.filter((l, i) => ticked.has(key(l, i))).length
+              return (
+                <div>
+                  <p style={S.muted}>
+                    {isCash ? 'Everything that went into or out of the drawer today, in time order.' : 'Every QR payment the shop should have received today, in time order. Check each one against the QR app and tap it to tick it off.'}
+                    {' '}They add up to the expected {isCash ? 'cash' : 'QR'}.
+                  </p>
+                  {lines.length === 0 && <p style={S.empty}>Nothing {isCash ? 'in cash' : 'by QR'} today</p>}
+                  {lines.map((l, i) => {
+                    const k = key(l, i), on = ticked.has(k)
+                    return (
+                      <button key={k} onClick={() => toggle(k)} style={{ ...S.lineRow, ...(on ? S.lineOn : {}) }} aria-pressed={on}>
+                        <span style={S.lineNo}>{on ? '✓' : i + 1}</span>
+                        <span style={S.lineTime}>{fmtTime(l.at)}</span>
+                        <span style={{ flex: 1, textAlign: 'left' }}>
+                          <span style={{ display: 'block' }}>{l.label}</span>
+                          <span style={S.muted}>{[l.kind === 'bill' && l.partOf != null && `part of a ${rs(l.partOf)} bill`, l.by && `by ${l.by}`].filter(Boolean).join(' · ')}</span>
+                        </span>
+                        <span style={{ fontWeight: 'bold', color: l.amount < 0 ? '#f87171' : '#fff' }}>{l.amount < 0 ? '− ' : ''}{rs(Math.abs(l.amount))}</span>
+                      </button>
+                    )
+                  })}
+                  <div style={S.section}>
+                    {ticked.size > 0 && <Row label="Ticked off" value={`${tickedCount} of ${lines.length}`} />}
+                    <Row bold label={`= Expected ${isCash ? 'cash' : 'QR'}`} value={rs(expected)} />
+                    {sum !== expected && <div style={{ ...S.muted, color: '#fbbf24' }}>These lines add up to {rs(sum)}: the saved figure was corrected or recorded differently.</div>}
+                    {counted != null && <>
+                      <Row label="Counted at close" value={rs(counted)} />
+                      <Row bold label={diff === 0 ? 'Matches' : diff > 0 ? 'Over' : 'Short'} value={diff === 0 ? '✔' : rs(Math.abs(diff))} />
+                    </>}
+                  </div>
+                </div>
+              )
+            })()}
+
+            {tab === 'bills' && (billsView === 'all' || !detail.trail) && (
               detail.bills.length === 0 ? <p style={S.empty}>No bills</p> : detail.bills.map(b => (
                 <div key={b.id} style={S.item}>
                   <div style={S.itemHdr}><strong>{b.table}{b.customerName ? `, ${b.customerName}` : ''}</strong><span style={S.muted}>{fmtTime(b.timestamp)}</span></div>
@@ -290,6 +346,13 @@ const Row = ({ label, value, bold, indent }) => (
 )
 
 const S = {
+  viewRow: { display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
+  viewBtn: { background: 'transparent', border: '1px solid #555', color: '#ccc', borderRadius: 18, padding: '6px 14px', cursor: 'pointer', fontSize: 14 },
+  viewOn: { background: '#2563eb', borderColor: '#2563eb', color: '#fff', fontWeight: 'bold' },
+  lineRow: { display: 'flex', alignItems: 'center', gap: 12, width: '100%', background: '#2a2a2a', border: '1px solid #3a3a3a', borderRadius: 8, padding: '10px 12px', marginBottom: 6, color: '#fff', cursor: 'pointer', fontSize: 14 },
+  lineOn: { background: '#1e3d1e', borderColor: '#2d5a2d' },
+  lineNo: { width: 26, height: 26, borderRadius: 13, background: '#444', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, flexShrink: 0 },
+  lineTime: { color: '#aaa', fontSize: 13, width: 70, flexShrink: 0, textAlign: 'left' },
   navRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 15 },
   stepBtns: { display: 'flex', gap: 8 },
   stepBtn: { background: '#3d3d3d', border: '1px solid #555', color: '#fff', borderRadius: 8, padding: '8px 12px', cursor: 'pointer', fontSize: 14 },
