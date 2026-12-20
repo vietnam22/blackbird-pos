@@ -13,7 +13,7 @@ import { staffForHours, shiftsMapFrom, entriesFrom, shiftsFormError, formatShift
 const rs = (n) => `Rs. ${(n || 0).toLocaleString()}`
 const payLabel = (b) => {
   if (b.paymentMode === 'cash') return 'Cash'
-  if (b.paymentMode === 'qr') return 'QR'
+  if (b.paymentMode === 'qr') return b.qrPayments?.length > 1 ? `QR in ${b.qrPayments.length} payments: ${b.qrPayments.map(rs).join(' + ')}` : 'QR'
   if (b.paymentMode === 'cash_qr') return `Cash ${rs(b.cashAmount)} + QR ${rs(b.qrAmount)}`
   if (b.paymentMode === 'credit') return `Credit · ${b.creditName}`
   if (b.paymentMode === 'partial') {
@@ -239,7 +239,7 @@ function AdminDaysView({ user, onBack }) {
                         <span style={S.lineTime}>{fmtTime(l.at)}</span>
                         <span style={{ flex: 1, textAlign: 'left' }}>
                           <span style={{ display: 'block' }}>{l.label}</span>
-                          <span style={S.muted}>{[l.kind === 'bill' && l.partOf != null && `part of a ${rs(l.partOf)} bill`, l.by && `by ${l.by}`].filter(Boolean).join(' · ')}</span>
+                          <span style={S.muted}>{[l.payment && `QR payment ${l.payment}`, l.kind === 'bill' && l.partOf != null && `part of a ${rs(l.partOf)} bill`, l.by && `by ${l.by}`].filter(Boolean).join(' · ')}</span>
                         </span>
                         <span style={{ fontWeight: 'bold', color: l.amount < 0 ? '#f87171' : '#fff' }}>{l.amount < 0 ? '− ' : ''}{rs(Math.abs(l.amount))}</span>
                       </button>

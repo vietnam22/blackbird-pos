@@ -95,7 +95,8 @@ export const billParts = (b) => {
 // order (Admin → History → Bills, Cash / QR views). Each list adds up to the expected
 // figure, so the owner can check QR payments one by one against the phone.
 // Line: { at, kind: 'opening'|'bill'|'credit'|'inventory'|'exchange', amount (signed),
-//   label, by, billId?, partOf? (the bill's total when only part was paid this way) }
+//   label, by, billId?, partOf? (the bill's total when only part was paid this way),
+//   payment? ('1 of 2' when a bill was paid by several QR payments) }
 const moneyTrail = ({ day, bills, creditPayments, inventoryEntries, exchanges }) => {
   const cash = [{ at: day.startedAt, kind: 'opening', amount: day.startingCash || 0, label: 'Opening cash', by: day.startedBy?.userName || null }]
   const qr = []
@@ -104,7 +105,10 @@ const moneyTrail = ({ day, bills, creditPayments, inventoryEntries, exchanges })
     const label = `${b.table}${b.customerName ? `, ${b.customerName}` : ''}`
     const base = { at: b.timestamp, kind: 'bill', label, by: b.createdBy || null, billId: b.id }
     if (part.cash) cash.push({ ...base, amount: part.cash, ...(part.cash !== b.total ? { partOf: b.total } : {}) })
-    if (part.qr) qr.push({ ...base, amount: part.qr, ...(part.qr !== b.total ? { partOf: b.total } : {}) })
+    if (part.qr && b.qrPayments?.length > 1) {
+      // Several QR payments for one bill: one line each, as they appear in the QR app
+      b.qrPayments.forEach((amount, i) => qr.push({ ...base, amount, partOf: b.total, payment: `${i + 1} of ${b.qrPayments.length}` }))
+    } else if (part.qr) qr.push({ ...base, amount: part.qr, ...(part.qr !== b.total ? { partOf: b.total } : {}) })
   }
   // One repayment can be spread over several bills: show it once
   const repayments = new Map()

@@ -15,7 +15,7 @@ import { hashPassword, verifyPassword, passwordError, publicUser, findLogin } fr
 import { accountOf, balanceOf, allocate, remainingOn, lastActivityOf } from './credit.js'
 import { itemsTotal, prepaidTotal, tabDue, newItemUid, splitBill } from './tabs.js'
 import { monthSummary, availableMonths, dailyFixedFor, electricityOn, FIXED_COSTS, localDate, todayLocal, isLastDayOfMonth, previousMonth, monthLabel } from './monthly.js'
-import { daySummary, rangeSummary, periodBounds, outstandingCredits, applyWages, wageAmount, withoutInventoryEntry, withoutExchange, belongsToDay } from './summary.js'
+import { billParts, daySummary, rangeSummary, periodBounds, outstandingCredits, applyWages, wageAmount, withoutInventoryEntry, withoutExchange, belongsToDay } from './summary.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -196,6 +196,14 @@ app.post('/api/bills', (req, res) => {
     bill.partialPayment = { cashAmount: cash, qrAmount: qr, paidAmount: paid, paidMethod: cash && qr ? 'cash_qr' : cash ? 'cash' : 'qr', creditAmount: bill.total - paid }
   }
 
+  // One bill paid by several QR payments (e.g. two friends paying 100 + 130): each
+  // amount is kept so the owner can match them one by one in the QR app
+  if (bill.qrPayments != null) {
+    const parts = bill.qrPayments
+    if (!Array.isArray(parts) || !parts.every(v => Number.isInteger(v) && v > 0)) return res.status(400).json({ success: false, error: 'Each QR payment must be whole rupees' })
+    if (parts.length < 2) delete bill.qrPayments
+    else if (parts.reduce((t, v) => t + v, 0) !== billParts(bill).qr) return res.status(400).json({ success: false, error: 'The QR payments must add up to the QR amount' })
+  }
   if (bill.paymentMode === 'credit' || bill.paymentMode === 'partial') {
     const creditor = readJSON(CREDITORS_FILE, { creditors: [] }).creditors.find(c => c.id === bill.creditorId && !c.removedAt)
     if (!creditor) return res.status(400).json({ success: false, error: 'Pick a creditor for a credit bill' })

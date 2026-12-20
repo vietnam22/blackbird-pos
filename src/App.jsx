@@ -215,6 +215,7 @@ function App() {
       cashAmount: paymentDetails.cashAmount,
       qrAmount: paymentDetails.qrAmount,
       partialPayment: paymentDetails.partialPayment,
+      ...(paymentDetails.qrPayments ? { qrPayments: paymentDetails.qrPayments } : {}),
       timestamp: new Date().toISOString(),
       createdBy: user.name,
     }

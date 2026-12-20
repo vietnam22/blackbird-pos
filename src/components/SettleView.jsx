@@ -21,6 +21,9 @@ function SettleView({ table, items, total, isSplit = false, extraTowardTable = 0
   // Cash payments: what the customer handed over, so the screen can show the change
   const [tendered, setTendered] = useState('')
   const [qrAmount, setQrAmount] = useState('')
+  // QR paid in several goes (friends paying their share): the amount of each payment
+  const [qrSeveral, setQrSeveral] = useState(false)
+  const [qrParts, setQrParts] = useState(['', ''])
   const [creditPart, setCreditPart] = useState('')
   const [processing, setProcessing] = useState(false)
   const [showSuccess, setShowSuccess] = useState(false)
@@ -79,8 +82,17 @@ function SettleView({ table, items, total, isSplit = false, extraTowardTable = 0
   // Quick buttons: exact, then the bill rounded up to the notes customers hand over
   const quickCash = likelyCashAmounts(total)
 
+  // Several QR payments: each must be filled in and together equal the bill
+  const qrPartNums = qrParts.map(v => parseInt(v) || 0)
+  const qrPartsSum = qrPartNums.reduce((t, v) => t + v, 0)
+  const qrLeft = total - qrPartsSum
+  const severalQr = selectedPayment === 'qr' && qrSeveral
+  const qrPartsOk = qrPartNums.every(v => v > 0) && qrLeft === 0
+  const setQrPart = (i, v) => setQrParts(parts => parts.map((p, j) => (j === i ? v.replace(/[^0-9]/g, '') : p)))
+
   const validatePayment = () => {
     if (!selectedPayment) return false
+    if (severalQr && !qrPartsOk) return false
     if (overLimit) return false
     if (cashShort) return false
     if (selectedPayment === 'credit') return !!selectedCreditor
@@ -99,6 +111,7 @@ function SettleView({ table, items, total, isSplit = false, extraTowardTable = 0
       return `${paid} + Credit Rs. ${num(creditPart)} (${selectedCreditor?.name})`
     }
     if (selectedPayment === 'cash_qr') return `Cash Rs. ${cashAmount} + QR Rs. ${qrAmount}`
+    if (severalQr) return `📱 QR in ${qrPartNums.length} payments: ${qrPartNums.map(n => `Rs. ${n}`).join(' + ')}`
     const mode = PAYMENT_MODES.find(m => m.id === selectedPayment)
     return mode?.label || selectedPayment
   }
@@ -119,6 +132,8 @@ function SettleView({ table, items, total, isSplit = false, extraTowardTable = 0
     } else if (selectedPayment === 'cash_qr') {
       paymentDetails.cashAmount = parseInt(cashAmount)
       paymentDetails.qrAmount = parseInt(qrAmount)
+    } else if (severalQr) {
+      paymentDetails.qrPayments = qrPartNums
     }
     setCompletedBillInfo({ table, customerName, total, paymentLabel: getPaymentLabel(), paymentDetails, changeDue })
     setShowSuccess(true)
@@ -248,7 +263,7 @@ function SettleView({ table, items, total, isSplit = false, extraTowardTable = 0
               <h3>Payment Mode</h3>
               <div style={styles.paymentGrid}>
                 {PAYMENT_MODES.map(mode => (
-                  <button key={mode.id} onClick={() => { setSelectedPayment(mode.id); setCashAmount(''); setQrAmount(''); setCreditPart(''); setTendered(''); if (mode.id !== 'credit' && mode.id !== 'partial') setSelectedCreditor(null) }}
+                  <button key={mode.id} onClick={() => { setSelectedPayment(mode.id); setCashAmount(''); setQrAmount(''); setCreditPart(''); setTendered(''); setQrSeveral(false); setQrParts(['', '']); if (mode.id !== 'credit' && mode.id !== 'partial') setSelectedCreditor(null) }}
                     style={{ ...styles.paymentButton, background: selectedPayment === mode.id ? mode.color : '#3d3d3d', borderColor: selectedPayment === mode.id ? '#fff' : '#555' }}>
                     {mode.label}
                   </button>
@@ -274,6 +289,37 @@ function SettleView({ table, items, total, isSplit = false, extraTowardTable = 0
                     </div>
                   )}
                   {cashShort && <div style={styles.shortBox}>Rs. {(total - tenderedNum).toLocaleString()} short</div>}
+                </div>
+              )}
+              {selectedPayment === 'qr' && (
+                <div style={styles.tenderBox}>
+                  <div style={styles.tenderLabel}>How was it paid?</div>
+                  <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
+                    <button onClick={() => setQrSeveral(false)} style={{ ...styles.qrHowBtn, ...(!qrSeveral ? styles.quickBtnOn : {}) }}>One QR payment</button>
+                    <button onClick={() => setQrSeveral(true)} style={{ ...styles.qrHowBtn, ...(qrSeveral ? styles.quickBtnOn : {}) }}>Several QR payments</button>
+                  </div>
+                  {qrSeveral && (
+                    <>
+                      <p style={{ color: '#aaa', fontSize: 13, margin: '4px 0 10px' }}>Enter each QR payment as it shows in the QR app.</p>
+                      {qrParts.map((v, i) => (
+                        <div key={i} style={styles.qrPartRow}>
+                          <label style={styles.qrPartLabel}>Payment {i + 1}</label>
+                          <input type="text" inputMode="numeric" value={v} onChange={e => setQrPart(i, e.target.value)} placeholder="Rs." style={styles.qrPartInput} aria-label={`QR payment ${i + 1}`} />
+                          {v === '' && qrLeft > 0 && (
+                            <button onClick={() => setQrPart(i, String(qrLeft))} style={styles.qrRestBtn}>Rs. {qrLeft} (the rest)</button>
+                          )}
+                          {qrParts.length > 2 && (
+                            <button onClick={() => setQrParts(parts => parts.filter((_, j) => j !== i))} style={styles.qrRemoveBtn} aria-label={`Remove payment ${i + 1}`}>✕</button>
+                          )}
+                        </div>
+                      ))}
+                      <button onClick={() => setQrParts(parts => [...parts, ''])} style={styles.qrAddBtn}>+ Another payment</button>
+                      <div style={{ ...styles.qrSum, color: qrLeft === 0 ? '#4ade80' : '#fbbf24' }}>
+                        {qrPartNums.filter(Boolean).map(n => `Rs. ${n}`).join(' + ') || 'Rs. 0'} = Rs. {qrPartsSum} of Rs. {total}
+                        {qrLeft > 0 ? ` · Rs. ${qrLeft} still to enter` : qrLeft < 0 ? ` · Rs. ${-qrLeft} too much` : ' ✔'}
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
               {selectedPayment === 'cash_qr' && (
@@ -349,6 +395,14 @@ function SettleView({ table, items, total, isSplit = false, extraTowardTable = 0
 }
 
 const styles = {
+  qrHowBtn: { flex: 1, padding: '12px 10px', background: '#3d3d3d', border: '1px solid #555', borderRadius: 8, color: '#fff', cursor: 'pointer', fontSize: 15 },
+  qrPartRow: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 },
+  qrPartLabel: { width: 80, color: '#aaa', fontSize: 14, flexShrink: 0 },
+  qrPartInput: { width: 110, padding: '10px 12px', fontSize: 18, borderRadius: 8, border: '1px solid #555', background: '#1e1e1e', color: '#fff' },
+  qrRestBtn: { background: '#2d4a6d', border: '1px solid #3b5f8a', color: '#fff', borderRadius: 8, padding: '8px 10px', cursor: 'pointer', fontSize: 13 },
+  qrRemoveBtn: { background: 'none', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: 18, marginLeft: 'auto' },
+  qrAddBtn: { background: 'none', border: '1px dashed #555', color: '#93c5fd', borderRadius: 8, padding: '8px 12px', cursor: 'pointer', fontSize: 14, marginTop: 2 },
+  qrSum: { marginTop: 12, fontSize: 15, fontWeight: 'bold' },
   container: { minHeight: '100vh', padding: '20px' },
   header: { textAlign: 'center', marginBottom: '30px', position: 'relative' },
   backButton: { position: 'absolute', left: 0, top: '50%', transform: 'translateY(-50%)', background: '#333', color: '#fff', border: 'none', padding: '10px 20px', borderRadius: '8px', cursor: 'pointer', fontSize: '16px' },
